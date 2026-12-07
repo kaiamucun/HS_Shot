@@ -4,6 +4,13 @@ import ScreenCaptureKit
 @testable import HSShot
 
 final class CaptureServiceTests: XCTestCase {
+    func testSharedWindowCaptureCannotUseTheSystemClipboardShortcut() {
+        XCTAssertEqual(CaptureMode.window.backend(for: .sharing), .sharingWindow)
+        XCTAssertEqual(CaptureMode.window.backend(for: .standard), .systemCommand(["-i", "-w"]))
+        XCTAssertEqual(CaptureMode.area.backend(for: .sharing), .areaSelection)
+        XCTAssertEqual(CaptureMode.fullScreen.backend(for: .sharing), .systemCommand(["-m"]))
+    }
+
     @MainActor
     func testInvalidDelaysAreRejectedBeforeRequestingPermission() async throws {
         let service = CaptureService()

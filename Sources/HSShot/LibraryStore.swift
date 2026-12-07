@@ -32,26 +32,107 @@ enum LibraryError: LocalizedError {
 
 final class LibraryStore: ObservableObject {
     @Published private(set) var items: [CaptureItem] = []
+    @Published private(set) var recoveryMessage: String?
     let root: URL
+    private let recovery: LibraryRecovery
+    private var backup: LibraryBackup?
+    private var retryBackupLoad = false
     private var indexURL: URL { root.appendingPathComponent("library.json") }
 
     init(root: URL? = nil) throws {
         self.root = root ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("HS Shot", isDirectory: true)
+        recovery = LibraryRecovery(root: self.root)
         try FileManager.default.createDirectory(at: self.root, withIntermediateDirectories: true)
-        if FileManager.default.fileExists(atPath: indexURL.path) {
+        let catalog = try readCatalog([CaptureItem].self, from: indexURL)
+        if let catalog {
+            items = try recovery.existing(catalog)
             do {
-                let decoded = try JSONDecoder().decode([CaptureItem].self, from: Data(contentsOf: indexURL))
-                items = decoded.filter {
-                    $0.filename == URL(fileURLWithPath: $0.filename).lastPathComponent &&
-                    FileManager.default.fileExists(atPath: self.root.appendingPathComponent($0.filename).path)
-                }.sorted { $0.createdAt > $1.createdAt }
+                try loadBackup(catalog: catalog)
             } catch {
-                let backup = self.root.appendingPathComponent("library-corrupt-\(UUID().uuidString).json")
-                try FileManager.default.copyItem(at: indexURL, to: backup)
-                items = []
+                retryBackupLoad = true
+                recoveryMessage = "履歴は読み込めました。バックアップを利用できません：" + error.localizedDescription
             }
+            return
         }
+
+        try loadBackup(catalog: nil)
+        let rebuilt = try recovery.supplement([], backup: backup).items
+        if !rebuilt.isEmpty || backup != nil || FileManager.default.fileExists(atPath: indexURL.path) {
+            // Keep the last usable backup intact during recovery. It can contain
+            // metadata for files temporarily missing from a restored folder.
+            try JSONEncoder().encode(rebuilt).write(to: indexURL, options: .atomic)
+            items = rebuilt
+            recoveryMessage = "履歴を復元しました（" + String(rebuilt.count) + "件）。"
+        }
+    }
+
+    private func loadBackup(catalog: [CaptureItem]?) throws {
+        // If a commit was interrupted, the primary determines whether its prepared
+        // backup was published. Discard a pending deletion when the primary still
+        // contains that item, and finish promotion when the primary already changed.
+        if let pending = try readCatalog(LibraryBackup.self, from: recovery.pendingURL) {
+            if catalog == nil || Set(pending.latest) == Set(catalog ?? []) {
+                backup = pending
+                try recovery.promotePending()
+                return
+            }
+            // Also retire files created by an uncommitted replacement. If those
+            // files survived the interruption, a media scan must not import the
+            // abandoned draft generation as a second, unrelated capture.
+            if let catalog, Set(pending.previous) == Set(catalog) {
+                let prior = try readCatalog(LibraryBackup.self, from: recovery.backupURL)
+                let retained = LibraryBackup(previous: pending.latest, next: catalog, prior: prior)
+                try JSONEncoder().encode(retained).write(to: recovery.backupURL, options: .atomic)
+                backup = retained
+                try FileManager.default.removeItem(at: recovery.pendingURL)
+                return
+            }
+            try FileManager.default.removeItem(at: recovery.pendingURL)
+        }
+        backup = try readCatalog(LibraryBackup.self, from: recovery.backupURL)
+        if let catalog {
+            // A restored folder may contain a backup ahead of its valid primary.
+            // Reconcile it before a later mutation or another recovery attempt.
+            let snapshot: LibraryBackup
+            if let backup {
+                guard Set(backup.latest) != Set(catalog), Set(backup.previous) == Set(catalog) else { return }
+                snapshot = LibraryBackup(previous: backup.latest, next: catalog, prior: backup)
+            } else {
+                snapshot = LibraryBackup(previous: catalog, next: catalog, prior: nil)
+            }
+            try JSONEncoder().encode(snapshot).write(to: recovery.backupURL, options: .atomic)
+            backup = snapshot
+        }
+    }
+
+    /// Preserve malformed catalogs. A permissions or disk I/O error must stop the
+    /// load rather than mistaking an inaccessible library for an empty one.
+    private func readCatalog<T: Decodable>(_ type: T.Type, from url: URL) throws -> T? {
+        let data: Data
+        do { data = try Data(contentsOf: url) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return nil
+        }
+        do { return try JSONDecoder().decode(type, from: data) }
+        catch is DecodingError {
+            let prefix = url == indexURL ? "library-corrupt-" : "library-backup-corrupt-"
+            let archive = root.appendingPathComponent(prefix + UUID().uuidString + ".json")
+            try data.write(to: archive, options: .atomic)
+            return nil
+        }
+    }
+
+    @discardableResult
+    func recoverMissingItems() throws -> Int {
+        let restored = try recovery.supplement(items, backup: backup)
+        let added = restored.items.count - items.count
+        if added > 0 { try commit(restored.items) }
+        recoveryMessage = added == 0 ? "追加で復元できる項目はありません。" : String(added) + "件を履歴に復元しました。"
+        if restored.rebuiltPreviews > 0 {
+            recoveryMessage = "編集データから画像を" + String(restored.rebuiltPreviews) + "件再生成し、履歴を復元しました。"
+        }
+        return added
     }
 
     func url(for item: CaptureItem) -> URL { root.appendingPathComponent(item.filename) }
@@ -264,7 +345,25 @@ final class LibraryStore: ObservableObject {
     private func commit(_ next: [CaptureItem]) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(next).write(to: indexURL, options: .atomic)
+        // Do not overwrite the sole durable copy of the last committed backup.
+        if retryBackupLoad || FileManager.default.fileExists(atPath: recovery.pendingURL.path) {
+            try loadBackup(catalog: items)
+            retryBackupLoad = false
+        }
+        let nextBackup = LibraryBackup(previous: items, next: next, prior: backup)
+        let catalogData = try encoder.encode(next)
+        try encoder.encode(nextBackup).write(to: recovery.pendingURL, options: .atomic)
+        do {
+            try catalogData.write(to: indexURL, options: .atomic)
+        } catch {
+            try? FileManager.default.removeItem(at: recovery.pendingURL)
+            throw error
+        }
+        // After the primary commits, the new media are durable and must not be
+        // rolled back by callers if promotion fails. The prepared copy survives.
+        backup = nextBackup
+        do { try recovery.promotePending() }
+        catch { recoveryMessage = "履歴を保存しました。バックアップの更新を次回再試行します。" }
         items = next
     }
 }

@@ -16,6 +16,54 @@ final class ImageServicesTests: XCTestCase {
         XCTAssertEqual(try rgba(pixels), try rgba(XCTUnwrap(page.cropping(to: CGRect(x: 0, y: 0, width: 180, height: 390)))))
     }
 
+    @MainActor
+    func testScrollSessionChecksNewFramesAndReplacesOnlyTheLatestOnSuccess() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = AppModel(library: try LibraryStore(root: root))
+        let page = try pattern(width: 100, height: 550)
+        let size = CGSize(width: 100, height: 160)
+        let region = CaptureRegion(displayID: 12, pointSize: size, pixelSize: size, pixelRect: CGRect(origin: .zero, size: size))
+        func capture(at y: Int) throws -> URL {
+            let image = try XCTUnwrap(page.cropping(to: CGRect(x: 0, y: y, width: 100, height: 160)))
+            let url = root.appendingPathComponent("\(UUID().uuidString).png")
+            try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])).write(to: url)
+            return url
+        }
+        model.startScrolling()
+        let first = try capture(at: 0), second = try capture(at: 100), third = try capture(at: 200)
+        for file in [first, second, third] {
+            try await model.acceptScrollFrame(file: file, region: region, replacingLast: false)
+        }
+        XCTAssertEqual(model.scrollingSeam?.overlap, 60)
+        XCTAssertEqual(model.scrollingFrames.last?.totalHeight, 360)
+        let preview = try cgImage(XCTUnwrap(model.scrollingSeam?.preview))
+        let strip = try XCTUnwrap(page.cropping(to: CGRect(x: 0, y: 250, width: 100, height: 20)))
+        XCTAssertEqual(try rgba(preview), try rgba(strip))
+
+        for (offset, replace) in [(200, false), (380, false), (380, true)] {
+            let failed = try capture(at: offset)
+            do {
+                try await model.acceptScrollFrame(file: failed, region: region, replacingLast: replace)
+                XCTFail("Duplicate or disconnected frames should be rejected")
+            } catch {
+                XCTAssertFalse(FileManager.default.fileExists(atPath: failed.path))
+            }
+            XCTAssertEqual(model.scrollingFrames.map(\.file), [first, second, third])
+            XCTAssertEqual(model.scrollingSeam?.overlap, 60)
+        }
+        let replacement = try capture(at: 190)
+        try await model.acceptScrollFrame(file: replacement, region: region, replacingLast: true)
+        XCTAssertEqual(model.scrollingFrames.map(\.file), [first, second, replacement])
+        XCTAssertEqual(model.scrollingSeam?.overlap, 70)
+        XCTAssertEqual(model.scrollingFrames.last?.totalHeight, 350)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: third.path))
+        XCTAssertEqual(model.scrollingRegion, region)
+        model.cancelScrolling()
+        for url in [first, second, replacement] { XCTAssertFalse(FileManager.default.fileExists(atPath: url.path)) }
+        XCTAssertNil(model.scrollingSeam)
+    }
+
     func testDuplicateFramesDoNotRepeatRowsAcrossMultipleCaptures() throws {
         let page = try pattern(width: 96, height: 330)
         let first = try frame(page, y: 0, height: 170)

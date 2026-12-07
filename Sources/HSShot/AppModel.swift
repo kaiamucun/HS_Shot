@@ -3,6 +3,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 import Combine
 
+enum CapturePurpose { case standard, sharing, textRecognition }
+
 enum LibrarySection: String, CaseIterable {
     case all = "すべてのキャプチャ", images = "スクリーンショット", videos = "画面録画", favorites = "お気に入り", settings = "設定"
     var icon: String {
@@ -27,6 +29,7 @@ struct CaptureStorageError: LocalizedError {
 
 @MainActor final class AppModel: ObservableObject {
     let library: LibraryStore
+    let textIndex: LibraryTextIndex
     let captureService = CaptureService()
     let recorder = RecordingService()
     @Published var section: LibrarySection = .all
@@ -35,7 +38,9 @@ struct CaptureStorageError: LocalizedError {
     @Published var isBusy = false
     @Published var toast: String?
     @Published var errorMessage: String?
-    @Published var scrollingFrames: [NSImage] = []
+    @Published private(set) var scrollingFrames: [ScrollFrame] = []
+    @Published private(set) var scrollingSeam: ScrollSeam?
+    private(set) var scrollingRegion: CaptureRegion?
     @Published var scrollingActive = false
     @Published var scrollingError: String?
     @Published var screenPermission = CGPreflightScreenCaptureAccess()
@@ -56,13 +61,20 @@ struct CaptureStorageError: LocalizedError {
     var showScrollPanel: () -> Void = {}
     var closeActivityPanels: () -> Void = {}
     private var subscriptions = Set<AnyCancellable>()
-    private var scrollingFrameURLs: [URL] = []
     // Floating previews can be evicted while their editor is open. Keep one writer
     // for each active draft independently of the preview panel's lifetime.
     private(set) var activeEditorPreviews: [UUID: QuickAccessPreviewState] = [:]
 
-    init(library: LibraryStore) {
+    init(library: LibraryStore, recognizeForSearch: @escaping LibraryTextIndex.Recognizer = { url in
+        try await LibraryTextIndex.recognizeRenderedImage(url)
+    }) {
         self.library = library
+        self.textIndex = LibraryTextIndex(root: library.root, recognize: recognizeForSearch)
+        textIndex.objectWillChange.sink { [weak self] _ in
+            guard let self, !self.search.isEmpty else { return }
+            self.objectWillChange.send()
+        }.store(in: &subscriptions)
+        library.$items.sink { [weak self] items in self?.textIndex.reconcile(items) }.store(in: &subscriptions)
         library.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &subscriptions)
         recorder.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &subscriptions)
     }
@@ -72,27 +84,27 @@ struct CaptureStorageError: LocalizedError {
             let matchesSection = section == .all || section == .settings ||
                 (section == .images && item.kind == .image) || (section == .videos && item.kind == .video) ||
                 (section == .favorites && item.isFavorite)
-            return matchesSection && (search.isEmpty || item.title.localizedCaseInsensitiveContains(search))
+            return matchesSection && (search.isEmpty || item.title.localizedCaseInsensitiveContains(search) ||
+                                      textIndex.contains(search, in: item))
         }
     }
     var selected: CaptureItem? { library.items.first { $0.id == selectedID } }
     var totalSize: String { ByteCountFormatter.string(fromByteCount: library.items.reduce(0) { $0 + $1.byteCount }, countStyle: .file) }
 
-    func capture(_ mode: CaptureMode, delay: Double? = nil, forOCR: Bool = false) {
+    func capture(_ mode: CaptureMode, delay: Double? = nil, purpose: CapturePurpose = .standard) {
         guard !isBusy, !recorder.isRecording, !recorder.isFinishing, !scrollingActive else { return }
         isBusy = true
         hideWorkspace()
         Task {
             do {
                 try await Task.sleep(nanoseconds: 280_000_000)
-                let result = try await captureService.capture(mode, delay: delay ?? captureDelay)
+                let result = try await captureService.capture(mode, delay: delay ?? captureDelay, purpose: purpose)
                 screenPermission = CGPreflightScreenCaptureAccess()
                 if let url = result {
                     let item = try storeCapturedFile(url, title: Self.captureTitle())
                     selectedID = item.id
                     restoreAfterCapture(false)
-                    if forOCR { recognize(item) }
-                    else { captureFinished(item) }
+                    captureFinished(item, purpose: purpose)
                 } else { restoreAfterCapture(true) }
             } catch { restoreAfterCapture(true); fail(error); showWorkspace() }
             isBusy = false
@@ -109,10 +121,17 @@ struct CaptureStorageError: LocalizedError {
         return item
     }
 
-    private func captureFinished(_ item: CaptureItem) {
-        if autoCopy && item.kind == .image { copy(item, feedback: false) }
-        if showQuickAccess { showQuickPanel(item) }
-        else { showWorkspace(); notify("ライブラリに保存しました") }
+    func captureFinished(_ item: CaptureItem, purpose: CapturePurpose) {
+        switch purpose {
+        case .sharing:
+            edit(item, forSharing: true)
+        case .textRecognition:
+            recognize(item)
+        case .standard:
+            if autoCopy && item.kind == .image { copy(item, feedback: false) }
+            if showQuickAccess { showQuickPanel(item) }
+            else { showWorkspace(); notify("ライブラリに保存しました") }
+        }
     }
 
     func importFiles() {
@@ -138,7 +157,7 @@ struct CaptureStorageError: LocalizedError {
         catch { fail(error) }
     }
 
-    func edit(_ item: CaptureItem) {
+    func edit(_ item: CaptureItem, forSharing: Bool = false) {
         guard let item = library.items.first(where: { $0.id == item.id }) else {
             closeQuickPanelsForItem(item.id)
             showWorkspace()
@@ -155,7 +174,7 @@ struct CaptureStorageError: LocalizedError {
         activeEditorPreviews[preview.sessionID] = preview
         preview.isEditing = true
         refreshQuickPanels()
-        EditorWindow.open(sessionID: preview.sessionID, document: document, title: preview.originalItem.title, onSave: { [weak self] edited in
+        EditorWindow.open(sessionID: preview.sessionID, document: document, title: preview.originalItem.title, forSharing: forSharing, onSave: { [weak self] edited in
             guard let self else { throw LibraryError.missingFile }
             try self.saveEditedImage(edited, original: preview.originalItem, document: document, updating: preview)
         }, onAutosave: { [weak self] edited in
@@ -310,24 +329,21 @@ struct CaptureStorageError: LocalizedError {
     func startScrolling() {
         guard !isBusy, !recorder.isRecording, !recorder.isFinishing, !scrollingActive else { return }
         scrollingError = nil
-        scrollingFrames = []; scrollingActive = true
+        scrollingActive = true
         hideWorkspace(); restoreAfterCapture(false); showScrollPanel()
     }
 
-    func addScrollFrame() {
-        guard scrollingActive, !isBusy else { return }
+    func addScrollFrame(replacingLast: Bool = false) {
+        guard scrollingActive, !isBusy, !replacingLast || !scrollingFrames.isEmpty else { return }
         isBusy = true
         scrollingError = nil
         hideWorkspace()
         Task {
             do {
                 try await Task.sleep(nanoseconds: 250_000_000)
-                if let url = try await captureService.capture(.area, delay: 0) {
-                    guard let image = NSImage(contentsOf: url) else {
-                        throw CaptureStorageError(recoveryURL: url, underlyingError: LibraryError.invalidImage)
-                    }
-                    scrollingFrames.append(image)
-                    scrollingFrameURLs.append(url)
+                if let capture = try await captureService.captureFile(.area, region: scrollingRegion),
+                   let region = capture.region {
+                    try await acceptScrollFrame(file: capture.url, region: region, replacingLast: replacingLast)
                 }
             } catch { scrollingError = error.localizedDescription }
             restoreAfterCapture(false)
@@ -335,17 +351,38 @@ struct CaptureStorageError: LocalizedError {
         }
     }
 
+    /// The previous frame and its temporary file remain available until the replacement passes validation.
+    func acceptScrollFrame(file: URL, region: CaptureRegion, replacingLast: Bool) async throws {
+        let kept = replacingLast ? scrollingFrames.dropLast() : scrollingFrames[...]
+        let previous = kept.last
+        let count = kept.count + 1
+        do {
+            let (frame, seam) = try await Task.detached(priority: .userInitiated) {
+                try ImageServices.prepareScrollFrame(file: file, after: previous, count: count)
+            }.value
+            if replacingLast, let replaced = scrollingFrames.popLast() {
+                try? FileManager.default.removeItem(at: replaced.file)
+            }
+            scrollingRegion = region
+            scrollingFrames.append(frame)
+            scrollingSeam = seam
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            throw error
+        }
+    }
+
     func finishScrolling() {
         guard !scrollingFrames.isEmpty, !isBusy else { return }
         isBusy = true
         scrollingError = nil
-        let frames = scrollingFrames
+        let frames = scrollingFrames.map(\.image)
         Task {
             do {
                 let image = try await Task.detached(priority: .userInitiated) { try ImageServices.stitch(frames) }.value
                 let item = try library.add(image: image, title: "スクロールキャプチャ \(Self.captureTitle())")
-                removeScrollingTemporaryFiles()
-                scrollingActive = false; scrollingFrames = []; closeActivityPanels(); showWorkspace()
+                clearScrollSession()
+                closeActivityPanels(); showWorkspace()
                 selectedID = item.id; edit(item)
             } catch { scrollingError = error.localizedDescription; showScrollPanel() }
             isBusy = false
@@ -354,14 +391,17 @@ struct CaptureStorageError: LocalizedError {
 
     func cancelScrolling() {
         guard !isBusy else { return }
-        removeScrollingTemporaryFiles()
-        scrollingError = nil
-        scrollingActive = false; scrollingFrames = []; closeActivityPanels(); showWorkspace()
+        clearScrollSession()
+        closeActivityPanels(); showWorkspace()
     }
 
-    private func removeScrollingTemporaryFiles() {
-        scrollingFrameURLs.forEach { try? FileManager.default.removeItem(at: $0) }
-        scrollingFrameURLs = []
+    private func clearScrollSession() {
+        for frame in scrollingFrames { try? FileManager.default.removeItem(at: frame.file) }
+        scrollingFrames.removeAll()
+        scrollingSeam = nil
+        scrollingRegion = nil
+        scrollingError = nil
+        scrollingActive = false
     }
 
     func requestPermission() {

@@ -176,6 +176,14 @@ import Combine
             let item = menu.addItem(withTitle: title, action: action, keyEquivalent: ""); item.target = self
         }
         menu.addItem(.separator())
+        let share = menu.addItem(withTitle: "共有用に撮影", action: nil, keyEquivalent: "")
+        let shareMenu = NSMenu(title: "共有用に撮影")
+        for (mode, title) in [(CaptureMode.area, "範囲を選択"), (.window, "ウィンドウ"), (.fullScreen, "画面全体")] {
+            let item = shareMenu.addItem(withTitle: title, action: #selector(captureForSharing(_:)), keyEquivalent: "")
+            item.representedObject = mode.rawValue
+            item.target = self
+        }
+        share.submenu = shareMenu
         menu.addItem(withTitle: "ライブラリを表示", action: #selector(openLibrary), keyEquivalent: "")
         menu.addItem(withTitle: "設定…", action: #selector(settings), keyEquivalent: "")
         menu.addItem(.separator())
@@ -248,8 +256,8 @@ import Combine
 
     private func showActivity(recording: Bool) {
         activityPanel?.close()
-        let panel = makePanel(width: recording ? 292 : 390,
-            height: recording ? 72 : (model.scrollingError == nil ? 184 : 300))
+        let scrollHeight: CGFloat = 150 + (model.scrollingSeam == nil ? 0 : 96) + (model.scrollingError == nil ? 0 : 74)
+        let panel = makePanel(width: recording ? 292 : 440, height: recording ? 72 : scrollHeight)
         if recording { panel.contentView = NSHostingView(rootView: RecordingPanelView(model: model)) }
         else { panel.contentView = NSHostingView(rootView: ScrollPanelView(model: model)) }
         let visible = NSScreen.main?.visibleFrame ?? .zero
@@ -287,7 +295,11 @@ import Combine
     @objc private func captureArea() { model.capture(.area) }
     @objc private func captureWindow() { model.capture(.window) }
     @objc private func captureScreen() { model.capture(.fullScreen) }
-    @objc private func captureText() { model.capture(.area, forOCR: true) }
+    @objc private func captureText() { model.capture(.area, purpose: .textRecognition) }
+    @objc private func captureForSharing(_ sender: NSMenuItem) {
+        guard let value = sender.representedObject as? String, let mode = CaptureMode(rawValue: value) else { return }
+        model.capture(mode, purpose: .sharing)
+    }
     @objc private func scrollCapture() { model.startScrolling() }
     @objc private func toggleRecording() { if model.recorder.isRecording { model.stopRecording() } else { model.startRecording() } }
     @objc private func openLibrary() { showMainWindow() }
@@ -396,8 +408,15 @@ private struct ScrollPanelView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack { Label("スクロール結合", systemImage: "rectangle.expand.vertical").font(.system(size: 13, weight: .semibold)); Spacer(); Text("\(model.scrollingFrames.count)枚").font(.system(size: 11, design: .monospaced)).foregroundStyle(ShotTheme.accent) }
-            Text("同じ幅の範囲を撮影し、下へスクロールして追加。\n前の画像が1/3程度重なるように選んでください。")
-                .font(.system(size: 10)).lineSpacing(4).foregroundStyle(ShotTheme.muted)
+            Text(model.scrollingFrames.isEmpty ? "最初に、スクロールする部分をドラッグして選びます。" : "前の画面が1/3ほど残るように下へスクロールし、「同じ範囲を追加」を押してください。")
+                .font(.system(size: 11)).lineSpacing(3).foregroundStyle(ShotTheme.muted)
+            if let seam = model.scrollingSeam {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("直近の継ぎ目 · 重なり \(seam.overlap) px").font(.caption).foregroundStyle(ShotTheme.muted)
+                    Image(nsImage: seam.preview).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 68)
+                        .accessibilityLabel("上下の画像を結合した継ぎ目のプレビュー")
+                }
+            }
             if let error = model.scrollingError {
                 HStack(alignment: .top, spacing: 8) {
                     ScrollView {
@@ -411,7 +430,10 @@ private struct ScrollPanelView: View {
             HStack {
                 Button("キャンセル") { model.cancelScrolling() }.buttonStyle(.plain).foregroundStyle(ShotTheme.muted).disabled(model.isBusy)
                 Spacer()
-                Button("＋ 範囲を撮影") { model.addScrollFrame() }.disabled(model.isBusy)
+                if !model.scrollingFrames.isEmpty {
+                    Button("直前を撮り直す") { model.addScrollFrame(replacingLast: true) }.disabled(model.isBusy)
+                }
+                Button(model.scrollingFrames.isEmpty ? "範囲を選ぶ" : "同じ範囲を追加") { model.addScrollFrame() }.disabled(model.isBusy)
                 Button("結合して編集") { model.finishScrolling() }.tint(ShotTheme.accent).disabled(model.scrollingFrames.isEmpty || model.isBusy)
             }.font(.system(size: 11))
             if model.isBusy { ProgressView().controlSize(.small) }

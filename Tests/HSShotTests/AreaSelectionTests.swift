@@ -48,6 +48,24 @@ final class AreaSelectionTests: XCTestCase {
         XCTAssertEqual(firstPixel(bottom), [0, 0, 255, 255])
     }
 
+    func testLockedRegionUsesOriginalDisplayAndNativePixelsAfterDisplayMoves() throws {
+        let bytes = (0..<80).flatMap { [UInt8($0), 0, 0, 255] as [UInt8] }
+        let provider = try XCTUnwrap(CGDataProvider(data: Data(bytes) as CFData))
+        let image = try XCTUnwrap(CGImage(width: 10, height: 8, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 40,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
+                                          provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        let snapshot = AreaSelectionSession.DisplaySnapshot(displayID: 42, frame: CGRect(x: -5, y: 0, width: 5, height: 4), image: image)
+        let selected = try XCTUnwrap(snapshot.selection(from: CGPoint(x: 1, y: 1), to: CGPoint(x: 3, y: 2)))
+        XCTAssertEqual(selected.region.pixelRect, CGRect(x: 2, y: 2, width: 4, height: 2))
+        let moved = AreaSelectionSession.DisplaySnapshot(displayID: 42, frame: CGRect(x: 12, y: 8, width: 5, height: 4), image: image)
+        let recaptured = try selected.region.crop(from: moved)
+        XCTAssertEqual(recaptured.width, 4)
+        XCTAssertEqual(recaptured.height, 2)
+        XCTAssertEqual(firstPixel(recaptured), firstPixel(selected.image))
+        XCTAssertThrowsError(try selected.region.crop(from: .init(displayID: 1, frame: moved.frame, image: image)))
+        XCTAssertThrowsError(try selected.region.crop(from: .init(displayID: 42, frame: CGRect(x: 0, y: 0, width: 10, height: 8), image: image)))
+    }
+
     private func firstPixel(_ image: CGImage) -> [UInt8] {
         guard let data = image.dataProvider?.data, let pointer = CFDataGetBytePtr(data) else { return [] }
         return Array(UnsafeBufferPointer(start: pointer, count: 4))

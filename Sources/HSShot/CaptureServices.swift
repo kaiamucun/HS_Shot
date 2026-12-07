@@ -4,6 +4,20 @@ import ImageIO
 
 enum CaptureMode: String, CaseIterable {
     case area, window, fullScreen
+
+    func backend(for purpose: CapturePurpose) -> CaptureBackend {
+        switch self {
+        case .area: return .areaSelection
+        case .window:
+            // Interactive screencapture sends raw pixels to the clipboard on Control-click.
+            return purpose == .sharing ? .sharingWindow : .systemCommand(["-i", "-w"])
+        case .fullScreen: return .systemCommand(["-m"])
+        }
+    }
+}
+
+enum CaptureBackend: Equatable {
+    case areaSelection, sharingWindow, systemCommand([String])
 }
 
 enum CaptureError: LocalizedError {
@@ -26,13 +40,23 @@ enum CaptureError: LocalizedError {
     }
 }
 
-/// Captures native pixels, with an app-owned area selector and macOS's window selector.
+/// Capture owns the selectors used by shared screenshots so the OS cannot redirect them to the clipboard.
 /// The caller is responsible for hiding its own windows before starting capture.
 @MainActor
 final class CaptureService {
     private var isCapturing = false
 
-    func capture(_ mode: CaptureMode, delay: Double = 0) async throws -> URL? {
+    struct CapturedFile {
+        let url: URL
+        let region: CaptureRegion?
+    }
+
+    func capture(_ mode: CaptureMode, delay: Double = 0, purpose: CapturePurpose = .standard) async throws -> URL? {
+        try await captureFile(mode, delay: delay, purpose: purpose)?.url
+    }
+
+    func captureFile(_ mode: CaptureMode, delay: Double = 0, region: CaptureRegion? = nil,
+                     purpose: CapturePurpose = .standard) async throws -> CapturedFile? {
         guard delay.isFinite, (0...3_600).contains(delay) else { throw CaptureError.invalidDelay }
         guard !isCapturing else { throw CaptureError.alreadyCapturing }
         guard !Task.isCancelled else { return nil }
@@ -52,35 +76,36 @@ final class CaptureService {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("HSShot-Captures", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent("capture-\(UUID().uuidString).png")
-        if mode == .area {
-            do {
-                let snapshots = try await AreaSelectionSession.freezeDisplays()
+        let arguments: [String]
+        do {
+            switch mode.backend(for: purpose) {
+            case .areaSelection:
+                let snapshots = try await AreaSelectionSession.freezeDisplays(only: region?.displayID)
                 guard !Task.isCancelled else { return nil }
-                let selector = AreaSelectionSession(snapshots: snapshots)
-                guard let image = await selector.select(), !Task.isCancelled else { return nil }
-                guard let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else {
-                    throw CaptureError.failed("画像ファイルを作成できませんでした。")
+                let selection: SelectedArea
+                if let region, let snapshot = snapshots.first {
+                    selection = SelectedArea(image: try region.crop(from: snapshot), region: region)
+                } else {
+                    let selector = AreaSelectionSession(snapshots: snapshots)
+                    guard let selected = await selector.select(), !Task.isCancelled else { return nil }
+                    selection = selected
                 }
-                CGImageDestinationAddImage(destination, image, nil)
-                guard CGImageDestinationFinalize(destination) else {
-                    throw CaptureError.failed("画像ファイルへの書き込みに失敗しました。")
-                }
-                return url
-            } catch {
-                try? FileManager.default.removeItem(at: url)
-                if Task.isCancelled || error is CancellationError { return nil }
-                if !CGPreflightScreenCaptureAccess() { throw CaptureError.permissionDenied }
-                if let captureError = error as? CaptureError { throw captureError }
-                throw CaptureError.failed(error.localizedDescription)
+                try writePNG(selection.image, to: url)
+                return CapturedFile(url: url, region: selection.region)
+            case .sharingWindow:
+                guard let image = try await SharingWindowCapture.selectAndCapture(), !Task.isCancelled else { return nil }
+                try writePNG(image, to: url)
+                return CapturedFile(url: url, region: nil)
+            case .systemCommand(let options):
+                arguments = ["-x", "-t", "png"] + options + [url.path]
             }
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            if Task.isCancelled || error is CancellationError { return nil }
+            if !CGPreflightScreenCaptureAccess() { throw CaptureError.permissionDenied }
+            if let captureError = error as? CaptureError { throw captureError }
+            throw CaptureError.failed(error.localizedDescription)
         }
-        var arguments = ["-x", "-t", "png"]
-        switch mode {
-        case .area: break // Handled by the area selection session above.
-        case .window: arguments += ["-i", "-w"]
-        case .fullScreen: arguments += ["-m"]
-        }
-        arguments.append(url.path)
 
         let process = CaptureProcess(arguments: arguments)
         let result: CaptureProcess.Result
@@ -102,7 +127,7 @@ final class CaptureService {
         }
         if result.status == 0, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
            CGImageSourceCreateImageAtIndex(source, 0, nil) != nil {
-            return url
+            return CapturedFile(url: url, region: nil)
         }
         try? FileManager.default.removeItem(at: url)
         if !CGPreflightScreenCaptureAccess() { throw CaptureError.permissionDenied }
@@ -113,6 +138,16 @@ final class CaptureService {
             return nil
         }
         throw CaptureError.failed(detail.isEmpty ? "撮影をやり直してください。" : String(detail.prefix(300)))
+    }
+
+    private func writePNG(_ image: CGImage, to url: URL) throws {
+        guard let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else {
+            throw CaptureError.failed("画像ファイルを作成できませんでした。")
+        }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else {
+            throw CaptureError.failed("画像ファイルへの書き込みに失敗しました。")
+        }
     }
 }
 

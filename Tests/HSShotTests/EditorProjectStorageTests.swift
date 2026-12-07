@@ -119,7 +119,7 @@ final class EditorProjectStorageTests: XCTestCase {
         XCTAssertThrowsError(try store.add(image: XCTUnwrap(document.exportedImage()),
                                           project: EditorProject(document: document, sourceTitle: original.title), title: "編集済み"))
         XCTAssertEqual(store.items.map(\.id), [original.id])
-        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: root.path)), Set([original.filename, "library.json"]))
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: root.path)), Set([original.filename, "library.json", "library-backup.json"]))
         try FileManager.default.removeItem(at: index)
         try oldIndex.write(to: index)
         XCTAssertEqual(try LibraryStore(root: root).items.map(\.id), [original.id])

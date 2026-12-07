@@ -8,7 +8,7 @@ enum EditorWindow {
     private static var controllers: [UUID: EditorWindowController] = [:]
 
     @discardableResult
-    static func open(sessionID: UUID, document: EditorDocument, title: String,
+    static func open(sessionID: UUID, document: EditorDocument, title: String, forSharing: Bool = false,
                      onSave: @escaping (NSImage) throws -> Void,
                      onAutosave: ((NSImage) throws -> Void)? = nil, autosaveDelay: TimeInterval = 0.7,
                      onClose: @escaping () -> Void) -> NSWindow {
@@ -18,7 +18,7 @@ enum EditorWindow {
             NSApp.activate(ignoringOtherApps: true)
             return window
         }
-        let controller = EditorWindowController(document: document, title: title, onSave: onSave,
+        let controller = EditorWindowController(document: document, title: title, forSharing: forSharing, onSave: onSave,
                                                 onAutosave: onAutosave, autosaveDelay: autosaveDelay) {
             controllers.removeValue(forKey: sessionID)
             onClose()
@@ -48,11 +48,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private let onAutosave: ((NSImage) throws -> Void)?
     private let autosaveDelay: TimeInterval
     private var savedRevision: Int
+    private var completedRevision: Int?
     private var pendingAutosave: DispatchWorkItem?
     private var revisionSubscription: AnyCancellable?
     private var onClose: (() -> Void)?
 
-    init(document: EditorDocument, title: String, onSave: @escaping (NSImage) throws -> Void,
+    init(document: EditorDocument, title: String, forSharing: Bool = false, onSave: @escaping (NSImage) throws -> Void,
          onAutosave: ((NSImage) throws -> Void)? = nil, autosaveDelay: TimeInterval = 0.7,
          onClose: @escaping () -> Void) {
         self.editingDocument = document
@@ -70,17 +71,24 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         window.center()
         super.init(window: window)
         window.delegate = self
-        window.contentView = NSHostingView(rootView: EditorWorkspace(document: document, imageTitle: title, onDone: { [weak self] in
-            try self?.completeEditing()
+        window.contentView = NSHostingView(rootView: EditorWorkspace(document: document, imageTitle: title, forSharing: forSharing, onDone: { [weak self] copy in
+            try self?.completeEditing(copyTo: copy ? .general : nil)
         }))
         window.appearance = NSAppearance(named: .aqua)
         revisionSubscription = document.$revision.dropFirst().sink { [weak self] _ in self?.scheduleAutosave() }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    func completeEditing() throws {
+    func completeEditing(copyTo pasteboard: NSPasteboard? = nil) throws {
         window?.makeFirstResponder(nil)
-        try editingDocument.saveToLibrary(using: onSave)
-        savedRevision = editingDocument.revision
+        try editingDocument.saveToLibrary { image in
+            let png = try pasteboard.map { _ in try EditedClipboard.encode(image) }
+            if completedRevision != editingDocument.revision {
+                try onSave(image)
+                completedRevision = editingDocument.revision
+                savedRevision = editingDocument.revision
+            }
+            if let pasteboard, let png { try EditedClipboard.write(png, to: pasteboard) }
+        }
         pendingAutosave?.cancel()
         close()
     }
@@ -145,8 +153,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 private struct EditorWorkspace: View {
     @ObservedObject var document: EditorDocument
     let imageTitle: String
-    let onDone: () throws -> Void
+    let forSharing: Bool
+    let onDone: (Bool) throws -> Void
     @State private var exportJPEG = false
+    @State private var zoom = CanvasZoom.fit
 
     var body: some View {
         VStack(spacing: 0) {
@@ -154,7 +164,7 @@ private struct EditorWorkspace: View {
             Rectangle().fill(ShotTheme.border).frame(height: 1)
             HStack(spacing: 0) {
                 toolRail
-                CanvasHost(document: document)
+                CanvasHost(document: document, zoom: zoom)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 inspector
             }
@@ -176,7 +186,7 @@ private struct EditorWorkspace: View {
         HStack(spacing: 18) {
             Image(systemName: "viewfinder").font(.system(size: 22, weight: .semibold)).foregroundStyle(ShotTheme.accent)
             VStack(alignment: .leading, spacing: 3) {
-                Text("画像を仕上げる").font(.system(size: 16, weight: .semibold))
+                Text(forSharing ? "共有用の画像を編集" : "画像を仕上げる").font(.system(size: 16, weight: .semibold))
                 Text(imageTitle).font(.system(size: 11)).foregroundStyle(ShotTheme.muted).lineLimit(1)
             }
             Spacer()
@@ -191,22 +201,34 @@ private struct EditorWorkspace: View {
                 .keyboardShortcut("c", modifiers: .command)
             Button(action: exportImage) { Label("書き出す", systemImage: "square.and.arrow.up") }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
-            Button(action: finishEditing) {
-                Label("完了", systemImage: "checkmark")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(ShotTheme.onAccent)
-                    .padding(.horizontal, 13).padding(.vertical, 8)
-                    .background(ShotTheme.accent, in: RoundedRectangle(cornerRadius: 7))
+            if forSharing {
+                doneButton(copy: false, primary: false)
+                doneButton(copy: true, primary: true)
+            } else {
+                doneButton(copy: true, primary: false)
+                doneButton(copy: false, primary: true)
             }
-                .keyboardShortcut("s", modifiers: .command)
-                .buttonStyle(.plain)
-                .help("編集内容を保存して左下のプレビューに戻る ⌘S")
         }
         .buttonStyle(.bordered)
         .controlSize(.regular)
         .padding(.horizontal, 22)
         .padding(.vertical, 17)
         .background(ShotTheme.panel)
+    }
+
+    private func doneButton(copy: Bool, primary: Bool) -> some View {
+        Button {
+            finishEditing(copy: copy)
+        } label: {
+            Label(copy ? "編集済みをコピーして完了" : "完了", systemImage: copy ? "doc.on.clipboard" : "checkmark")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(primary ? ShotTheme.onAccent : ShotTheme.text)
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .background(primary ? ShotTheme.accent : ShotTheme.background, in: RoundedRectangle(cornerRadius: 7))
+        }
+        .keyboardShortcut(copy ? .return : "s", modifiers: .command)
+        .buttonStyle(.plain)
+        .help(copy ? "編集後の画像をコピーし、保存して閉じる ⌘↩" : "編集内容を保存して閉じる ⌘S")
     }
 
     private var toolRail: some View {
@@ -347,6 +369,11 @@ private struct EditorWorkspace: View {
             Circle().fill(ShotTheme.accent).frame(width: 5, height: 5)
             Text(document.status).lineLimit(1)
             Spacer()
+            Picker("表示倍率", selection: $zoom) {
+                ForEach(CanvasZoom.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .fixedSize().controlSize(.small)
+            .help("拡大中はスクロールまたはスペース＋ドラッグで移動できます")
             Text(document.autosaveStatus).lineLimit(1).help(document.autosaveStatus)
             Text("・")
             Text("\(document.state.annotations.count) 個の注釈")
@@ -366,22 +393,21 @@ private struct EditorWorkspace: View {
     private var palette: [NSColor] {
         [NSColor(ShotTheme.accent), .systemRed, .systemOrange, .systemBlue, .white, .black]
     }
-    private func finishEditing() {
+    private func finishEditing(copy: Bool) {
         do {
-            try onDone()
+            try onDone(copy)
         } catch {
-            document.status = "ライブラリへの保存に失敗しました"
+            document.status = error.localizedDescription
             showFailure(error.localizedDescription)
         }
     }
     private func copyImage() {
         NSApp.keyWindow?.makeFirstResponder(nil)
-        guard let image = document.exportedImage(), let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
-              let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else { showFailure("画像のコピーに失敗しました。"); return }
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setData(png, forType: .png)
-        document.status = "編集した画像をコピーしました"
+        guard let image = document.exportedImage() else { showFailure("画像の生成に失敗しました。"); return }
+        do {
+            try EditedClipboard.write(EditedClipboard.encode(image), to: .general)
+            document.status = "編集した画像をコピーしました"
+        } catch { showFailure(error.localizedDescription) }
     }
     private func exportImage() {
         NSApp.keyWindow?.makeFirstResponder(nil)
@@ -415,6 +441,27 @@ private struct EditorWorkspace: View {
 @MainActor
 private struct CanvasHost: NSViewRepresentable {
     @ObservedObject var document: EditorDocument
+    let zoom: CanvasZoom
     func makeNSView(context: Context) -> AnnotationCanvas { AnnotationCanvas(document: document) }
-    func updateNSView(_ view: AnnotationCanvas, context: Context) { view.needsDisplay = true }
+    func updateNSView(_ view: AnnotationCanvas, context: Context) {
+        view.zoom = zoom
+        view.needsDisplay = true
+    }
+}
+
+private enum EditedClipboard {
+    static func encode(_ image: NSImage) throws -> Data {
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else {
+            throw LibraryError.invalidImage
+        }
+        return png
+    }
+
+    static func write(_ png: Data, to pasteboard: NSPasteboard) throws {
+        pasteboard.clearContents()
+        guard pasteboard.setData(png, forType: .png) else {
+            throw NSError(domain: "HSShot.Clipboard", code: 1, userInfo: [NSLocalizedDescriptionKey: "編集済み画像をコピーできませんでした。もう一度コピーしてください。"])
+        }
+    }
 }

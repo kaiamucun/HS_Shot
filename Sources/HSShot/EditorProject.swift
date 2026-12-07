@@ -49,6 +49,17 @@ struct EditorProject: Codable {
         return document
     }
 
+    func recoveredPreviewPNG() throws -> Data {
+        let base = try validatedBase()
+        let state = try snapshot.editorState(baseWidth: base.width, baseHeight: base.height)
+        guard let image = EditorRenderer.render(base: base, annotations: state.annotations, crop: state.crop,
+                                                padding: state.padding, background: state.background),
+              let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+            throw EditorProjectError.invalidData
+        }
+        return data
+    }
+
     func validate() throws {
         let base = try validatedBase()
         _ = try snapshot.editorState(baseWidth: base.width, baseHeight: base.height)

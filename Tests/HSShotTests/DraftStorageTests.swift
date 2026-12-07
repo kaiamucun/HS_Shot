@@ -76,7 +76,7 @@ final class DraftStorageTests: XCTestCase {
         XCTAssertEqual(restored.state.padding, 24)
         XCTAssertEqual(restored.base.width, 320)
         XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: root.path)),
-                       Set(["library.json", original.filename, third.filename,
+                       Set(["library.json", "library-backup.json", original.filename, third.filename,
                             store.editableProjectURL(for: third).lastPathComponent]))
     }
 
@@ -120,7 +120,7 @@ final class DraftStorageTests: XCTestCase {
         XCTAssertThrowsError(try save(document(), in: store))
         XCTAssertEqual(store.items, [original])
         XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: root.path)),
-                       Set(["library.json", original.filename]))
+                       Set(["library.json", "library-backup.json", original.filename]))
     }
 
     @MainActor

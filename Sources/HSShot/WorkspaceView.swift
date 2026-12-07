@@ -3,6 +3,8 @@ import AppKit
 import AVFoundation
 import UniformTypeIdentifiers
 
+private let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.4.0"
+
 struct WorkspaceView: View {
     @ObservedObject var model: AppModel
     @State private var dropTarget = false
@@ -91,7 +93,7 @@ struct WorkspaceView: View {
                 .background(ShotTheme.panel.opacity(0.55), in: RoundedRectangle(cornerRadius: 10)).padding(16)
             Divider().overlay(ShotTheme.border).padding(.horizontal, 20)
             Button { model.section = .settings } label: {
-                HStack(spacing: 10) { Image(systemName: "slider.horizontal.3"); Text("設定"); Spacer(); Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.3.0").font(.system(size: 10, design: .monospaced)) }
+                HStack(spacing: 10) { Image(systemName: "slider.horizontal.3"); Text("設定"); Spacer(); Text(appVersion).font(.system(size: 10, design: .monospaced)) }
                     .foregroundStyle(model.section == .settings ? ShotTheme.accent : ShotTheme.muted).padding(24)
             }.buttonStyle(.plain)
         }.background(ShotTheme.sidebar)
@@ -108,7 +110,7 @@ struct WorkspaceView: View {
             if model.section != .settings {
                 HStack(spacing: 7) {
                     Image(systemName: "magnifyingglass").foregroundStyle(ShotTheme.muted)
-                    TextField("キャプチャを検索", text: $model.search).textFieldStyle(.plain).font(.system(size: 11))
+                    TextField("名前・画像内の文字で検索", text: $model.search).textFieldStyle(.plain).font(.system(size: 11))
                 }.padding(10).frame(width: 188).background(ShotTheme.panel, in: RoundedRectangle(cornerRadius: 7))
                 Button { model.importFiles() } label: { Label("読み込む", systemImage: "square.and.arrow.down").font(.system(size: 11, weight: .medium)) }
                     .buttonStyle(.plain).padding(10).background(ShotTheme.panel, in: RoundedRectangle(cornerRadius: 7))
@@ -124,6 +126,10 @@ struct WorkspaceView: View {
                     Text(model.search.isEmpty ? "最近のキャプチャ" : "検索結果").font(.system(size: 14, weight: .semibold))
                     Text("\(model.filteredItems.count)").font(.system(size: 10, weight: .medium, design: .monospaced)).foregroundStyle(ShotTheme.muted)
                         .padding(.horizontal, 7).padding(.vertical, 3).background(ShotTheme.panel, in: Capsule())
+                    if readingSearchText && !model.filteredItems.isEmpty {
+                        ProgressView().controlSize(.small)
+                        Text("画像の文字を読み取り中…").font(.system(size: 10)).foregroundStyle(ShotTheme.muted)
+                    }
                     Spacer()
                     Image(systemName: "square.grid.2x2.fill").font(.system(size: 11)).foregroundStyle(ShotTheme.accent)
                     Text("新しい順").font(.system(size: 10)).foregroundStyle(ShotTheme.muted)
@@ -172,7 +178,15 @@ struct WorkspaceView: View {
                 CaptureAction(title: "画面を録画", subtitle: "⌘ ⇧ 9", icon: "record.circle") { model.startRecording() }
             }.disabled(model.isBusy || model.recorder.isRecording || model.scrollingActive)
             HStack(spacing: 19) {
-                Button { model.capture(.area, forOCR: true) } label: { Label("テキストを認識", systemImage: "text.viewfinder") }
+                Menu {
+                    Button("範囲を選択") { model.capture(.area, purpose: .sharing) }
+                    Button("ウィンドウ") { model.capture(.window, purpose: .sharing) }
+                    Button("画面全体") { model.capture(.fullScreen, purpose: .sharing) }
+                } label: { Label("共有用に撮影", systemImage: "square.and.arrow.up") }
+                    .menuStyle(.borderlessButton).fixedSize()
+                    .disabled(model.isBusy || model.recorder.isRecording || model.recorder.isFinishing || model.scrollingActive)
+                    .help("撮影時の自動コピーを保留し、編集画面を開きます")
+                Button { model.capture(.area, purpose: .textRecognition) } label: { Label("テキストを認識", systemImage: "text.viewfinder") }
                 Button { model.startScrolling() } label: { Label("スクロール結合", systemImage: "rectangle.expand.vertical") }
                 Button { model.pasteImage() } label: { Label("画像をペースト", systemImage: "clipboard") }
                 Spacer()
@@ -181,6 +195,10 @@ struct WorkspaceView: View {
         }.padding(23)
             .background(LinearGradient(colors: [ShotTheme.accentSoft, ShotTheme.panel], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 13))
             .overlay(RoundedRectangle(cornerRadius: 13).stroke(ShotTheme.border, lineWidth: 1))
+    }
+
+    private var readingSearchText: Bool {
+        !model.search.isEmpty && model.section != .videos && model.textIndex.isIndexing
     }
 
     private var emptyState: some View {
@@ -192,8 +210,9 @@ struct WorkspaceView: View {
                     .rotationEffect(.degrees(6))
                 Image(systemName: "viewfinder").font(.system(size: 31, weight: .ultraLight)).foregroundStyle(ShotTheme.accent)
             }.padding(.bottom, 6)
-            Text(model.search.isEmpty ? "最初の1枚を、ここから。" : "一致するキャプチャがありません").font(.system(size: 17, weight: .medium))
-            Text(model.search.isEmpty ? "撮影した画像や動画がここに並びます。\n画像ファイルのドラッグ＆ドロップでも追加できます。" : "別のキーワードを試してください。")
+            Text(readingSearchText ? "画像の文字を読み取り中…" : (model.search.isEmpty ? "最初の1枚を、ここから。" : "一致するキャプチャがありません"))
+                .font(.system(size: 17, weight: .medium))
+            Text(readingSearchText ? "一致する画像が見つかると、ここに表示されます。" : (model.search.isEmpty ? "撮影した画像や動画がここに並びます。\n画像ファイルのドラッグ＆ドロップでも追加できます。" : "別のキーワードを試してください。"))
                 .font(.system(size: 11)).lineSpacing(5).foregroundStyle(ShotTheme.muted).multilineTextAlignment(.center)
             if model.search.isEmpty {
                 Button { model.capture(.area) } label: {
@@ -352,8 +371,15 @@ struct SettingsView: View {
                 settingsGroup("保存先", icon: "internaldrive") {
                     Text(model.library.root.path).font(.system(size: 11, design: .monospaced)).foregroundStyle(ShotTheme.muted).textSelection(.enabled)
                     HStack { Text("\(model.library.items.count)件 · \(model.totalSize)").font(.system(size: 11)); Spacer(); Button("Finderで開く") { NSWorkspace.shared.open(model.library.root) } }
+                    Button("履歴を再スキャン") {
+                        do { try model.library.recoverMissingItems() }
+                        catch { model.fail(error) }
+                    }
+                    if let message = model.library.recoveryMessage {
+                        Text(message).font(.system(size: 11)).foregroundStyle(ShotTheme.muted)
+                    }
                 }
-                Text("HS Shot \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.3.0") · macOS native\n画像のOCRを含め、すべてMac上で処理します。")
+                Text("HS Shot \(appVersion) · macOS native\n画像のOCRを含め、すべてMac上で処理します。")
                     .font(.system(size: 10)).lineSpacing(5).foregroundStyle(ShotTheme.muted)
             }.padding(30).frame(maxWidth: 850, alignment: .leading)
         }

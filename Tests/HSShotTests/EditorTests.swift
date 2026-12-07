@@ -199,6 +199,23 @@ final class EditorTests: XCTestCase {
         }
     }
 
+    @MainActor func testErasingAnExistingTextFieldRemovesItFromDraftAndFinishedImage() throws {
+        let document = try XCTUnwrap(EditorDocument(image: NSImage(cgImage: fixture(), size: NSSize(width: 80, height: 60))))
+        let original = EditorAnnotation(tool: .text, points: [CGPoint(x: 10, y: 10)], color: .white, width: 5, text: "表示しない文字")
+        document.add(original)
+        let canvas = AnnotationCanvas(document: document)
+        canvas.frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+        canvas.mouseDown(with: try mouse(.leftMouseDown, point: CGPoint(x: 12, y: 12), clicks: 2))
+        let field = try XCTUnwrap(canvas.subviews.first as? NSTextField)
+        field.stringValue = ""
+        canvas.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+        XCTAssertTrue(document.autosaveSnapshot.annotations.isEmpty)
+        canvas.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification, object: field))
+        XCTAssertTrue(document.state.annotations.isEmpty)
+        document.undo()
+        XCTAssertEqual(document.state.annotations.first?.id, original.id)
+    }
+
     func testDoubleClickEditsExistingTextAndEscapePreservesOriginal() throws {
         try MainActor.assumeIsolated {
             let document = try XCTUnwrap(EditorDocument(image: NSImage(cgImage: fixture(), size: NSSize(width: 80, height: 60))))

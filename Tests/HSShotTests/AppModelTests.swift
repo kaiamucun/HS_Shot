@@ -43,22 +43,27 @@ final class AppModelTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("HSShot-model-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let model = AppModel(library: try LibraryStore(root: directory))
-        let first = try XCTUnwrap(NSImage(data: makePNG()))
-        let second = NSImage(size: NSSize(width: 12, height: 8))
-        second.lockFocus(); NSColor.red.setFill(); NSRect(x: 0, y: 0, width: 12, height: 8).fill(); second.unlockFocus()
-        model.scrollingFrames = [first, second]
-        model.scrollingActive = true
+        let first = directory.appendingPathComponent("first.png")
+        try makePNG().write(to: first)
+        let size = CGSize(width: 8, height: 8)
+        let region = CaptureRegion(displayID: 1, pointSize: size, pixelSize: size, pixelRect: CGRect(origin: .zero, size: size))
+        model.startScrolling()
+        try await model.acceptScrollFrame(file: first, region: region, replacingLast: false)
+        try FileManager.default.createDirectory(at: directory.appendingPathComponent("library.json"), withIntermediateDirectories: false)
 
         model.finishScrolling()
         for _ in 0..<200 where model.isBusy { try await Task.sleep(nanoseconds: 10_000_000) }
 
         XCTAssertFalse(model.isBusy)
         XCTAssertTrue(model.scrollingActive)
-        XCTAssertEqual(model.scrollingFrames.count, 2)
+        XCTAssertEqual(model.scrollingFrames.count, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: first.path))
         XCTAssertNotNil(model.scrollingError)
         model.cancelScrolling()
         XCTAssertNil(model.scrollingError)
         XCTAssertTrue(model.scrollingFrames.isEmpty)
+        XCTAssertNil(model.scrollingRegion)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: first.path))
     }
 
     private func makePNG() throws -> Data {

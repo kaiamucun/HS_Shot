@@ -352,8 +352,13 @@ final class EditorDocument: ObservableObject {
         status = "選択した注釈のスタイルを変更しました。⌘Z で元に戻せます"
     }
     func updateText(_ text: String, id: UUID) {
-        guard !text.isEmpty, let index = state.annotations.firstIndex(where: { $0.id == id && $0.tool == .text }),
+        guard let index = state.annotations.firstIndex(where: { $0.id == id && $0.tool == .text }),
               state.annotations[index].text != text else { return }
+        if text.isEmpty {
+            change { $0.annotations.remove(at: index) }
+            status = "テキストを削除しました。⌘Z で元に戻せます"
+            return
+        }
         change { $0.annotations[index].text = text }
         status = "テキストを修正しました。⌘Z で元に戻せます"
     }
@@ -406,11 +411,12 @@ final class EditorDocument: ObservableObject {
     /// Include the field editor's current text without ending input or adding undo steps.
     var autosaveSnapshot: EditorSnapshot {
         var snapshot = state
-        if let liveText, !liveText.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            if let id = liveTextReplacesID, let index = snapshot.annotations.firstIndex(where: { $0.id == id }) {
-                snapshot.annotations[index] = liveText
-            } else { snapshot.annotations.append(liveText) }
-        }
+        guard let liveText else { return snapshot }
+        let hasText = !liveText.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if let id = liveTextReplacesID, let index = snapshot.annotations.firstIndex(where: { $0.id == id }) {
+            if hasText { snapshot.annotations[index] = liveText }
+            else { snapshot.annotations.remove(at: index) }
+        } else if hasText { snapshot.annotations.append(liveText) }
         return snapshot
     }
     func setLiveText(_ annotation: EditorAnnotation, replacing id: UUID?) {
@@ -449,9 +455,26 @@ final class EditorDocument: ObservableObject {
     }
 }
 
+enum CanvasZoom: Int, CaseIterable {
+    case fit = 0, half = 50, actual = 100, double = 200, quadruple = 400
+
+    var title: String { self == .fit ? "全体を表示" : "\(rawValue)%" }
+}
+
 @MainActor
 final class AnnotationCanvas: NSView, NSTextFieldDelegate {
     var document: EditorDocument
+    var zoom: CanvasZoom = .fit {
+        didSet {
+            guard oldValue != zoom else { return }
+            if zoom == .fit { focus = CGPoint(x: 0.5, y: 0.5) }
+            needsDisplay = true
+            needsLayout = true
+        }
+    }
+    private var focus = CGPoint(x: 0.5, y: 0.5)
+    private var spaceHeld = false
+    private var handLocation: CGPoint?
     private var draft: EditorAnnotation?
     private var textEditor: NSTextField?
     private var textPoint: CGPoint?
@@ -469,11 +492,48 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
         wantsLayer = true
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    private var imageRect: CGRect {
+    private var unalignedImageRect: CGRect {
         let padding = CGFloat(document.state.padding)
-        let scale = max(0.001, min((bounds.width - 64) / (CGFloat(document.base.width) + padding * 2), (bounds.height - 64) / (CGFloat(document.base.height) + padding * 2)))
+        let fitScale = max(0.001, min((bounds.width - 64) / (CGFloat(document.base.width) + padding * 2), (bounds.height - 64) / (CGFloat(document.base.height) + padding * 2)))
+        let scale = zoom == .fit ? fitScale : CGFloat(zoom.rawValue) / 100 / (window?.backingScaleFactor ?? 1)
         let size = CGSize(width: CGFloat(document.base.width) * scale, height: CGFloat(document.base.height) * scale)
-        return CGRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
+        let inset = padding * scale + 32
+        func origin(focus: CGFloat, size: CGFloat, available: CGFloat) -> CGFloat {
+            guard size + 2 * inset > available else { return (available - size) / 2 }
+            return min(inset, max(available - size - inset, available / 2 - size * focus))
+        }
+        let point = CGPoint(x: origin(focus: focus.x, size: size.width, available: bounds.width),
+                            y: origin(focus: focus.y, size: size.height, available: bounds.height))
+        return CGRect(origin: point, size: size)
+    }
+    var imageRect: CGRect {
+        var rect = unalignedImageRect
+        if zoom.rawValue >= 100, window != nil {
+            let pixel = convertToBacking(rect.origin)
+            rect.origin = convertFromBacking(CGPoint(x: pixel.x.rounded(), y: pixel.y.rounded()))
+        }
+        return rect
+    }
+    func pan(by offset: CGPoint) {
+        guard zoom != .fit else { return }
+        let rect = unalignedImageRect
+        focus = CGPoint(x: (bounds.midX - rect.minX - offset.x) / rect.width,
+                        y: (bounds.midY - rect.minY - offset.y) / rect.height)
+        let clamped = unalignedImageRect
+        focus = CGPoint(x: (bounds.midX - clamped.minX) / clamped.width,
+                        y: (bounds.midY - clamped.minY) / clamped.height)
+        needsDisplay = true
+        needsLayout = true
+    }
+    override func scrollWheel(with event: NSEvent) {
+        guard zoom != .fit else { super.scrollWheel(with: event); return }
+        let step: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 12
+        pan(by: CGPoint(x: event.scrollingDeltaX * step, y: -event.scrollingDeltaY * step))
+    }
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        needsDisplay = true
+        needsLayout = true
     }
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
@@ -486,15 +546,21 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
         // A quiet checkerboard makes alpha visible without affecting export pixels.
         context.saveGState()
         context.clip(to: backdrop)
-        for y in stride(from: Int(backdrop.minY), through: Int(backdrop.maxY), by: 12) {
-            for x in stride(from: Int(backdrop.minX), through: Int(backdrop.maxX), by: 12) {
-                let light = ((x - Int(backdrop.minX)) / 12 + (y - Int(backdrop.minY)) / 12) % 2 == 0
-                context.setFillColor(CGColor(gray: light ? 0.98 : 0.93, alpha: 1))
-                context.fill(CGRect(x: x, y: y, width: 12, height: 12))
+        let visible = dirtyRect.intersection(bounds).intersection(backdrop)
+        if !visible.isNull {
+            let rows = Int(floor((visible.minY - backdrop.minY) / 12))...Int(floor((visible.maxY - backdrop.minY) / 12))
+            let columns = Int(floor((visible.minX - backdrop.minX) / 12))...Int(floor((visible.maxX - backdrop.minX) / 12))
+            for row in rows {
+                for column in columns {
+                    let light = (column + row).isMultiple(of: 2)
+                    context.setFillColor(CGColor(gray: light ? 0.98 : 0.93, alpha: 1))
+                    context.fill(CGRect(x: backdrop.minX + CGFloat(column * 12), y: backdrop.minY + CGFloat(row * 12), width: 12, height: 12))
+                }
             }
         }
         EditorRenderer.drawBackground(document.state.background, in: context, bounds: backdrop)
         context.restoreGState()
+        if zoom.rawValue >= 100 { context.interpolationQuality = .none }
         context.draw(movePreview ?? document.preview, in: rect)
         context.saveGState()
         context.translateBy(x: rect.minX, y: rect.minY)
@@ -543,6 +609,12 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
                        y: clamp ? max(0, min(CGFloat(document.base.height), y)) : y)
     }
     override func mouseDown(with event: NSEvent) {
+        if (spaceHeld || event.modifierFlags.contains(.option)) && zoom != .fit {
+            window?.makeFirstResponder(self)
+            handLocation = convert(event.locationInWindow, from: nil)
+            window?.invalidateCursorRects(for: self)
+            return
+        }
         let raw = imagePoint(event, clamp: false)
         let scale = imageRect.width / CGFloat(document.base.width)
         // A first click with the text tool opens a draft. A following double-click
@@ -594,6 +666,12 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
         needsDisplay = true
     }
     override func mouseDragged(with event: NSEvent) {
+        if let previous = handLocation {
+            let point = convert(event.locationInWindow, from: nil)
+            pan(by: CGPoint(x: point.x - previous.x, y: point.y - previous.y))
+            handLocation = point
+            return
+        }
         if let origin = dragOrigin, draggedAnnotation != nil {
             let point = imagePoint(event)
             dragOffset = CGPoint(x: point.x - origin.x, y: point.y - origin.y)
@@ -607,6 +685,11 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
         needsDisplay = true
     }
     override func mouseUp(with event: NSEvent) {
+        if handLocation != nil {
+            handLocation = nil
+            window?.invalidateCursorRects(for: self)
+            return
+        }
         if draggedAnnotation != nil {
             if let index = draggedEndpointIndex, let moved = draggedPreviewAnnotation {
                 document.moveSelectedEndpoint(index, to: moved.points[index])
@@ -622,16 +705,9 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
         needsDisplay = true
     }
     private func beginText(at point: CGPoint, annotation: EditorAnnotation? = nil) {
-        let rect = imageRect
-        let scale = rect.width / CGFloat(document.base.width)
-        let origin = CGPoint(x: rect.minX + point.x * scale, y: rect.minY + point.y * scale)
-        let field = NSTextField(frame: CGRect(x: origin.x, y: origin.y, width: min(280, max(100, bounds.width - origin.x - 12)), height: 32))
+        let field = NSTextField(frame: .zero)
         field.stringValue = annotation?.text ?? document.text
         field.placeholderString = "テキストを入力"
-        let fontSize = (annotation?.fontSize ?? document.fontSize) * scale
-        field.font = .systemFont(ofSize: max(14, fontSize), weight: .bold)
-        field.frame.size.height = max(32, fontSize * 1.4)
-        field.frame.size.width = min(max(280, field.attributedStringValue.size().width + 24), max(100, bounds.width - origin.x - 12))
         field.textColor = NSColor(ShotTheme.text)
         field.backgroundColor = NSColor(ShotTheme.panel)
         field.drawsBackground = true
@@ -646,9 +722,24 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
                                                             width: document.lineWidth, text: field.stringValue, fontSize: document.fontSize)
         if annotation == nil, let liveTextAnnotation { document.setLiveText(liveTextAnnotation, replacing: nil) }
         addSubview(field)
+        positionTextField()
         document.status = "テキストを入力：Enter で確定 / Esc で取消"
         window?.makeFirstResponder(field)
         field.currentEditor()?.selectAll(nil)
+    }
+    override func layout() {
+        super.layout()
+        positionTextField()
+    }
+    private func positionTextField() {
+        guard let field = textEditor, let point = textPoint else { return }
+        let rect = imageRect
+        let scale = rect.width / CGFloat(document.base.width)
+        let origin = CGPoint(x: rect.minX + point.x * scale, y: rect.minY + point.y * scale)
+        let fontSize = (liveTextAnnotation?.fontSize ?? document.fontSize) * scale
+        field.font = .systemFont(ofSize: max(14, fontSize), weight: .bold)
+        let width = min(max(280, field.attributedStringValue.size().width + 24), max(100, bounds.width - origin.x - 12))
+        field.frame = CGRect(origin: origin, size: CGSize(width: width, height: max(32, fontSize * 1.4)))
     }
     private func commitText(cancel: Bool = false) {
         guard let field = textEditor, let point = textPoint else { return }
@@ -662,7 +753,7 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
         document.clearLiveText()
         field.delegate = nil
         field.removeFromSuperview()
-        if !cancel && !text.isEmpty {
+        if !cancel && (existingID != nil || !text.isEmpty) {
             document.text = text
             if let existingID { document.updateText(text, id: existingID) }
             else {
@@ -723,6 +814,11 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
         movePreview = nil
     }
     override func keyDown(with event: NSEvent) {
+        if event.keyCode == 49 && zoom != .fit && event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+            spaceHeld = true
+            window?.invalidateCursorRects(for: self)
+            return
+        }
         if event.keyCode == 53 {
             draft = nil
             cancelMove()
@@ -749,5 +845,23 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
         }
         super.keyDown(with: event)
     }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: document.tool == .select ? .arrow : .crosshair) }
+    override func keyUp(with event: NSEvent) {
+        if event.keyCode == 49 {
+            spaceHeld = false
+            window?.invalidateCursorRects(for: self)
+        } else { super.keyUp(with: event) }
+    }
+    override func resignFirstResponder() -> Bool {
+        spaceHeld = false
+        handLocation = nil
+        window?.invalidateCursorRects(for: self)
+        return super.resignFirstResponder()
+    }
+    override func resetCursorRects() {
+        let cursor: NSCursor
+        if handLocation != nil { cursor = .closedHand }
+        else if spaceHeld && zoom != .fit { cursor = .openHand }
+        else { cursor = document.tool == .select ? .arrow : .crosshair }
+        addCursorRect(bounds, cursor: cursor)
+    }
 }

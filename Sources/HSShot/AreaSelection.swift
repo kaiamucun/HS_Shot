@@ -25,28 +25,60 @@ enum AreaSelectionGeometry {
     }
 }
 
+struct CaptureRegion: Equatable {
+    let displayID: CGDirectDisplayID
+    let pointSize: CGSize
+    let pixelSize: CGSize
+    let pixelRect: CGRect
+
+    func crop(from snapshot: AreaSelectionSession.DisplaySnapshot) throws -> CGImage {
+        guard snapshot.displayID == displayID, snapshot.frame.size == pointSize,
+              snapshot.pixelSize == pixelSize,
+              CGRect(origin: .zero, size: pixelSize).contains(pixelRect),
+              let image = snapshot.image.cropping(to: pixelRect) else {
+            throw CaptureError.failed("撮影を開始したディスプレイの大きさが変わりました。元の表示設定に戻してからもう一度撮影してください。")
+        }
+        return image
+    }
+}
+
+struct SelectedArea {
+    let image: CGImage
+    let region: CaptureRegion
+}
+
 /// Freeze displays before presenting our own selector. Each display keeps its native
 /// pixel scale, and a selection belongs to the display on which the drag starts.
 @MainActor
 final class AreaSelectionSession {
     struct DisplaySnapshot {
+        let displayID: CGDirectDisplayID
         let frame: CGRect
         let image: CGImage
+        var pixelSize: CGSize { CGSize(width: image.width, height: image.height) }
+
+        func selection(from start: CGPoint, to end: CGPoint) -> SelectedArea? {
+            guard let rect = AreaSelectionGeometry.pixelRect(from: start, to: end, pointSize: frame.size, pixelSize: pixelSize),
+                  let crop = image.cropping(to: rect) else { return nil }
+            let region = CaptureRegion(displayID: displayID, pointSize: frame.size, pixelSize: pixelSize, pixelRect: rect)
+            return SelectedArea(image: crop, region: region)
+        }
     }
 
     private let snapshots: [DisplaySnapshot]
     private var panels: [AreaSelectionPanel] = []
-    private var continuation: CheckedContinuation<CGImage?, Never>?
+    private var continuation: CheckedContinuation<SelectedArea?, Never>?
     private var keyMonitor: Any?
 
     init(snapshots: [DisplaySnapshot]) { self.snapshots = snapshots }
 
-    static func freezeDisplays() async throws -> [DisplaySnapshot] {
+    static func freezeDisplays(only target: CGDirectDisplayID? = nil) async throws -> [DisplaySnapshot] {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         var snapshots: [DisplaySnapshot] = []
         for screen in NSScreen.screens {
             try Task.checkCancellation()
             guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+                  target == nil || target == number.uint32Value,
                   let display = content.displays.first(where: { $0.displayID == number.uint32Value }) else { continue }
             let filter = SCContentFilter(display: display, excludingWindows: [])
             let configuration = SCStreamConfiguration()
@@ -54,13 +86,15 @@ final class AreaSelectionSession {
             configuration.height = Int((screen.frame.height * screen.backingScaleFactor).rounded())
             configuration.showsCursor = false
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
-            snapshots.append(DisplaySnapshot(frame: screen.frame, image: image))
+            snapshots.append(DisplaySnapshot(displayID: display.displayID, frame: screen.frame, image: image))
         }
-        guard !snapshots.isEmpty else { throw CaptureError.failed("撮影できるディスプレイが見つかりませんでした。") }
+        guard !snapshots.isEmpty else {
+            throw CaptureError.failed(target == nil ? "撮影できるディスプレイが見つかりませんでした。" : "最初に選んだディスプレイが見つかりません。接続を確認してください。")
+        }
         return snapshots
     }
 
-    func select() async -> CGImage? {
+    func select() async -> SelectedArea? {
         guard !Task.isCancelled else { return nil }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -93,7 +127,7 @@ final class AreaSelectionSession {
         }
     }
 
-    private func finish(_ image: CGImage?) {
+    private func finish(_ image: SelectedArea?) {
         guard let continuation else { return }
         self.continuation = nil
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor); self.keyMonitor = nil }
@@ -112,7 +146,7 @@ private final class AreaSelectionPanel: NSPanel {
 private final class AreaSelectionView: NSView {
     private let snapshot: AreaSelectionSession.DisplaySnapshot
     private let backgroundImage: NSImage
-    private let completion: (CGImage?) -> Void
+    private let completion: (SelectedArea?) -> Void
     private var start: CGPoint?
     private var end: CGPoint?
     private let blue = NSColor(calibratedRed: 46 / 255, green: 110 / 255, blue: 221 / 255, alpha: 1)
@@ -121,7 +155,7 @@ private final class AreaSelectionView: NSView {
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    init(snapshot: AreaSelectionSession.DisplaySnapshot, completion: @escaping (CGImage?) -> Void) {
+    init(snapshot: AreaSelectionSession.DisplaySnapshot, completion: @escaping (SelectedArea?) -> Void) {
         self.snapshot = snapshot
         self.backgroundImage = NSImage(cgImage: snapshot.image, size: snapshot.frame.size)
         self.completion = completion
@@ -186,7 +220,7 @@ private final class AreaSelectionView: NSView {
     override func mouseUp(with event: NSEvent) {
         guard let start else { return }
         let end = convert(event.locationInWindow, from: nil)
-        completion(AreaSelectionGeometry.crop(snapshot.image, from: start, to: end, pointSize: bounds.size))
+        completion(snapshot.selection(from: start, to: end))
     }
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 { completion(nil) } else { super.keyDown(with: event) }

@@ -1,6 +1,17 @@
 import AppKit
 import Vision
 
+struct ScrollFrame {
+    let file: URL
+    let image: NSImage
+    let totalHeight: Int
+}
+
+struct ScrollSeam {
+    let preview: NSImage
+    let overlap: Int
+}
+
 /// Local image processing. Input and output dimensions are measured in pixels, not AppKit points.
 enum ImageServices {
     private static let maximumDimension = 32_768
@@ -29,6 +40,48 @@ enum ImageServices {
         }
     }
 
+    /// Validate against the last frame that will be kept, before committing the new capture.
+    static func prepareScrollFrame(file: URL, after previous: ScrollFrame?, count: Int) throws -> (ScrollFrame, ScrollSeam?) {
+        guard count <= maximumFrameCount else { throw ProcessingError.tooManyFrames }
+        guard let image = NSImage(contentsOf: file) else { throw ProcessingError.invalidImage }
+        let current = try pixelImage(image)
+        guard let previous else {
+            return (ScrollFrame(file: file, image: image, totalHeight: current.height), nil)
+        }
+        let before = try pixelImage(previous.image)
+        guard before.width == current.width else { throw ProcessingError.differentWidths }
+        let overlap = try sharedRows(before, current, beforeSample: sample(before), currentSample: sample(current))
+        guard overlap < current.height else { throw ProcessingError.sameFrame }
+        let height = previous.totalHeight + current.height - overlap
+        try validateDimensions(width: current.width, height: height)
+        let preview = try seamPreview(before, current, overlap: overlap)
+        return (ScrollFrame(file: file, image: image, totalHeight: height), ScrollSeam(preview: preview, overlap: overlap))
+    }
+
+    /// A small strip of the actual joined pixels above and below the boundary.
+    private static func seamPreview(_ before: CGImage, _ after: CGImage, overlap: Int) throws -> NSImage {
+        let stripHeight = max(1, before.width / 10)
+        let top = min(before.height, stripHeight)
+        let bottom = min(after.height - overlap, stripHeight)
+        guard let upper = before.cropping(to: CGRect(x: 0, y: before.height - top, width: before.width, height: top)),
+              let lower = after.cropping(to: CGRect(x: 0, y: overlap, width: after.width, height: bottom)) else {
+            throw ProcessingError.invalidImage
+        }
+        let width = min(720, before.width)
+        let scale = CGFloat(width) / CGFloat(before.width)
+        let lowerHeight = max(1, Int((CGFloat(bottom) * scale).rounded()))
+        let upperHeight = max(1, Int((CGFloat(top) * scale).rounded()))
+        let height = lowerHeight + upperHeight
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            throw ProcessingError.allocation
+        }
+        context.draw(lower, in: CGRect(x: 0, y: 0, width: width, height: lowerHeight))
+        context.draw(upper, in: CGRect(x: 0, y: lowerHeight, width: width, height: upperHeight))
+        guard let result = context.makeImage() else { throw ProcessingError.allocation }
+        return NSImage(cgImage: result, size: NSSize(width: width, height: height))
+    }
+
     /// Frames must be taken while scrolling down, with unchanged width and visible shared content.
     /// Ambiguous or missing overlap is an error rather than a potentially corrupt concatenation.
     static func stitch(_ images: [NSImage]) throws -> NSImage {
@@ -44,13 +97,7 @@ enum ImageServices {
         var previousSample = try sample(previous)
         for current in frames.dropFirst() {
             let currentSample = try sample(current)
-            // Confirm at full resolution so a small changed area cannot disappear during downsampling.
-            if previous.height == current.height,
-               previousSample.bytes == currentSample.bytes,
-               try identicalPixels(previous, current) {
-                continue
-            }
-            let overlap = try findOverlap(previous: previousSample, current: currentSample)
+            let overlap = try sharedRows(previous, current, beforeSample: previousSample, currentSample: currentSample)
             let addedHeight = current.height - overlap
             let (newHeight, overflow) = totalHeight.addingReportingOverflow(addedHeight)
             guard !overflow else { throw ProcessingError.tooLarge }
@@ -99,6 +146,14 @@ enum ImageServices {
     private struct Candidate {
         let overlap: Int
         let score: Double
+    }
+
+    private static func sharedRows(_ previous: CGImage, _ current: CGImage, beforeSample: Sample, currentSample: Sample) throws -> Int {
+        // Confirm at full resolution so downsampling cannot hide a small changed area.
+        if previous.height == current.height, beforeSample.bytes == currentSample.bytes, try identicalPixels(previous, current) {
+            return current.height
+        }
+        return try findOverlap(previous: beforeSample, current: currentSample)
     }
 
     private static func findOverlap(previous: Sample, current: Sample) throws -> Int {
@@ -219,7 +274,7 @@ enum ImageServices {
     }
 
     private enum ProcessingError: LocalizedError {
-        case noImages, invalidImage, differentWidths, noOverlap, ambiguousOverlap, tooLarge, tooManyFrames, allocation
+        case noImages, invalidImage, differentWidths, sameFrame, noOverlap, ambiguousOverlap, tooLarge, tooManyFrames, allocation
         case ocr(String)
 
         var errorDescription: String? {
@@ -227,6 +282,7 @@ enum ImageServices {
             case .noImages: return "結合する画像を追加してください。"
             case .invalidImage: return "画像のピクセルデータを読み込めませんでした。"
             case .differentWidths: return "画像の幅が一致しません。同じ撮影範囲・倍率で撮影し直してください。"
+            case .sameFrame: return "前の画像と同じ範囲が写っています。下にスクロールしてから、もう一度撮影してください。"
             case .noOverlap: return "画像の重なりが確認できません。下へ少しずつスクロールし、前の画面を十分に残して撮影してください。"
             case .ambiguousOverlap: return "画像の重なり位置を特定できません。文字や図が重なる位置で、下へ少しずつスクロールして撮影してください。"
             case .tooLarge: return "画像が大きすぎます。縦横32,768ピクセル以内、結合後5,000万ピクセル以内にしてください。"

@@ -2,8 +2,9 @@ import AppKit
 import SwiftUI
 import Carbon
 import Combine
+import UserNotifications
 
-@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     private(set) var model: AppModel!
     private var mainWindow: NSWindow!
     private var statusItem: NSStatusItem!
@@ -74,6 +75,18 @@ import Combine
         mainWindow.center()
         mainWindow.setFrameAutosaveName("HSShotWorkspace")
         showMainWindow()
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            UNUserNotificationCenter.current().delegate = self
+        }
+        model.updates.prepareToInstall = { [weak self] in
+            guard let self else { throw UpdateInstallError.installerUnavailable }
+            try self.checkCaptureBeforeUpdate()
+        }
+        model.updates.openInstaller = { [weak self] package in
+            guard let self else { throw UpdateInstallError.installerUnavailable }
+            try await self.launchUpdateInstaller(package)
+        }
+        model.updates.start()
 
         // A deterministic fixture is opt-in and always uses an isolated library.
         if let fixture = ProcessInfo.processInfo.environment["HSSHOT_IMPORT_FIXTURE"] {
@@ -84,6 +97,22 @@ import Combine
 
     func applicationDidBecomeActive(_ notification: Notification) {
         model?.screenPermission = CGPreflightScreenCaptureAccess()
+    }
+    private func checkCaptureBeforeUpdate() throws {
+        guard !model.isBusy, !model.recorder.isRecording, !model.recorder.isFinishing, !model.scrollingActive else {
+            throw UpdateInstallError.captureInProgress
+        }
+    }
+    private func launchUpdateInstaller(_ package: URL) async throws {
+        try checkCaptureBeforeUpdate()
+        model.isBusy = true
+        defer { model.isBusy = false }
+        try EditorWindow.flushAutosaves()
+        let installer = URL(fileURLWithPath: "/System/Library/CoreServices/Installer.app")
+        _ = try await NSWorkspace.shared.open([package], withApplicationAt: installer,
+                                              configuration: NSWorkspace.OpenConfiguration())
+        // The normal quit path also flushes changes made while Installer was opening.
+        NSApp.terminate(nil)
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         guard model?.isBusy != true else { return false }
@@ -168,7 +197,6 @@ import Combine
 
     private func buildStatusMenu() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: "HS Shot")
         let menu = NSMenu()
         menu.addItem(withTitle: "HS Shot", action: #selector(openLibrary), keyEquivalent: "")
         menu.addItem(.separator())
@@ -187,8 +215,64 @@ import Combine
         menu.addItem(withTitle: "ライブラリを表示", action: #selector(openLibrary), keyEquivalent: "")
         menu.addItem(withTitle: "設定…", action: #selector(settings), keyEquivalent: "")
         menu.addItem(.separator())
+        let checkUpdate = menu.addItem(withTitle: "アップデートを確認…", action: #selector(checkForUpdates), keyEquivalent: "")
+        checkUpdate.target = self
+        let installUpdate = menu.addItem(withTitle: "アップデート…", action: #selector(installUpdateFromMenu), keyEquivalent: "")
+        installUpdate.target = self
+        Publishers.CombineLatest3(model.updates.$availableVersion, model.updates.$isChecking, model.updates.$isDownloading)
+            .sink { [weak self] version, checking, downloading in
+                guard let self else { return }
+                checkUpdate.title = checking ? "アップデートを確認中…" : "アップデートを確認…"
+                installUpdate.isHidden = version == nil
+                if let version {
+                    installUpdate.title = downloading ? "ダウンロード中…" : "HS Shotを終了して \(version) にアップデート…"
+                }
+                let description = version.map { "HS Shot · バージョン \($0) にアップデートできます" } ?? "HS Shot"
+                self.statusItem.button?.image = Self.statusIcon(hasUpdate: version != nil)
+                self.statusItem.button?.setAccessibilityLabel(description)
+                self.statusItem.button?.toolTip = description
+            }.store(in: &subscriptions)
+        menu.addItem(.separator())
         menu.addItem(withTitle: "終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
+    }
+
+    private static func statusIcon(hasUpdate: Bool) -> NSImage? {
+        guard let icon = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: nil) else { return nil }
+        guard hasUpdate else { return icon }
+        let image = NSImage(size: NSSize(width: 20, height: 18), flipped: false) { _ in
+            icon.draw(in: NSRect(x: 0, y: 0, width: 18, height: 18))
+            let dot = NSBezierPath(ovalIn: NSRect(x: 13, y: 10, width: 6, height: 6))
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current?.compositingOperation = .clear
+            dot.lineWidth = 3
+            dot.stroke()
+            NSGraphicsContext.restoreGraphicsState()
+            NSColor.black.setFill()
+            dot.fill()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(checkForUpdates): return !model.updates.isChecking && !model.updates.isDownloading
+        case #selector(installUpdateFromMenu):
+            return model.updates.availableVersion != nil && !model.updates.isChecking && !model.updates.isDownloading
+        default: return true
+        }
+    }
+
+    @objc private func checkForUpdates() {
+        settings()
+        model.updates.checkManually()
+    }
+
+    @objc private func installUpdateFromMenu() {
+        settings()
+        model.updates.installAvailableUpdate()
     }
 
     private func registerHotKeys() {
@@ -450,5 +534,23 @@ private struct PinnedImageView: View {
             Image(nsImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
             HStack { Image(systemName: "circle.lefthalf.filled"); Slider(value: $opacity, in: 0.2...1).onChange(of: opacity) { _, value in opacityChanged(value) }; Button("コピー") { NSPasteboard.general.clearContents(); NSPasteboard.general.writeObjects([image]) } }.font(.system(size: 10)).padding(9)
         }.foregroundStyle(ShotTheme.text).background(ShotTheme.background).preferredColorScheme(.light)
+    }
+}
+
+extension AppDelegate: UNUserNotificationCenterDelegate {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        Task { @MainActor in
+            if response.notification.request.identifier == "hs-shot-update" {
+                model.section = .settings
+                showMainWindow()
+            }
+            completionHandler()
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list])
     }
 }

@@ -28,6 +28,7 @@ struct CaptureStorageError: LocalizedError {
 }
 
 @MainActor final class AppModel: ObservableObject {
+    let updates = AppUpdateController()
     let library: LibraryStore
     let textIndex: LibraryTextIndex
     let captureService = CaptureService()

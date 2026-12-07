@@ -1,0 +1,183 @@
+import CryptoKit
+import Foundation
+import XCTest
+@testable import HSShot
+
+final class SoftwareUpdateServiceTests: XCTestCase {
+    private let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    private func api(page: Int = 1) -> String { "https://api.github.com/repos/kaiamucun/HS_Shot/releases?per_page=100&page=\(page)" }
+    private let repository = "https://github.com/kaiamucun/HS_Shot"
+    private let bytes = Data("PKG fixture".utf8)
+    private var routes: [String: UpdateStub.Reply] = [:]
+
+    override func setUpWithError() throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        UpdateStub.remove(id: root.lastPathComponent)
+        try FileManager.default.removeItem(at: root)
+    }
+
+    private func checksum(for name: String, bytes: Data) -> Data {
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        return Data((digest + "  " + name + "\n").utf8)
+    }
+
+    private func release(_ version: String, prerelease: Bool = false, draft: Bool = false,
+                         checksumName: String? = nil, packageSource: String? = nil, packageSize: Int? = nil,
+                         packageState: String = "uploaded", manifest: Data? = nil) -> [String: Any] {
+        let name = "HS-Shot-" + version + ".pkg"
+        let prefix = repository + "/releases/download/v" + version + "/"
+        let manifestName = checksumName ?? name + ".sha256"
+        let data = manifest ?? checksum(for: name, bytes: bytes)
+        routes[prefix + name] = .init(data: bytes)
+        routes[prefix + manifestName] = .init(data: data)
+        return ["tag_name": "v" + version, "html_url": repository + "/releases/tag/v" + version,
+                "draft": draft, "prerelease": prerelease, "assets": [
+                    ["name": name, "size": packageSize ?? bytes.count, "state": packageState, "browser_download_url": packageSource ?? prefix + name],
+                    ["name": manifestName, "size": data.count, "state": "uploaded", "browser_download_url": prefix + manifestName]
+                ]]
+    }
+
+    private func service(_ releases: [[String: Any]]) throws -> SoftwareUpdateService {
+        routes[api()] = .init(data: try JSONSerialization.data(withJSONObject: releases))
+        return stubService()
+    }
+
+    private func stubService() -> SoftwareUpdateService {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [UpdateStub.self]
+        config.httpAdditionalHeaders = ["X-HSShot-Test-ID": root.lastPathComponent]
+        UpdateStub.install(routes: routes, id: root.lastPathComponent)
+        return SoftwareUpdateService(session: URLSession(configuration: config), temporaryDirectory: root)
+    }
+
+    func testOnlyCompletedOfficialNewerPackagesQualifyIncludingPrereleases() async throws {
+        let updates = try service([
+            release("1.4.1"), release("1.9.3"), release("1.10.0", prerelease: true), release("1.9.99"),
+            release("8.0.0", draft: true), release("7.0.0", checksumName: "other.sha256"),
+            release("6.0.0", packageSource: "https://github.com/unrelated/tool/releases/download/v6.0.0/HS-Shot-6.0.0.pkg"),
+            release("5.0.0", packageState: "starter"), release("4.0.0", packageSize: 0), release("3.0.0-beta"),
+            ["tag_name": "v9.0.0"]
+        ])
+        let result = try await updates.check(currentVersion: "1.4.1")
+        XCTAssertEqual(result?.version, "1.10.0")
+        XCTAssertEqual(result?.isPrerelease, true)
+        XCTAssertEqual(result?.releaseURL.absoluteString, repository + "/releases/tag/v1.10.0")
+        let none = try await updates.check(currentVersion: "1.10.0")
+        XCTAssertNil(none)
+    }
+
+    func testChecksFurtherPagesForHigherNumericVersion() async throws {
+        let second = release("10.0.0")
+        routes[api(page: 2)] = .init(data: try JSONSerialization.data(withJSONObject: [second]))
+        let updates = try service(Array(repeating: release("1.0.0"), count: 100))
+        let result = try await updates.check(currentVersion: "1.4.1")
+        XCTAssertEqual(result?.version, "10.0.0")
+        XCTAssertEqual(result?.isPrerelease, false)
+    }
+
+    func testConcurrentDownloadsKeepMatchingOfficialFilenamesAndSeparateVerifiedFiles() async throws {
+        let updates = try service([release("1.4.1")])
+        let next = try await updates.check(currentVersion: "1.4.0")
+        let candidate = try XCTUnwrap(next)
+        async let first = updates.download(candidate)
+        async let second = updates.download(candidate)
+        let files = try await [first, second]
+        XCTAssertNotEqual(files[0], files[1])
+        for file in files {
+            XCTAssertEqual(file.lastPathComponent, "HS-Shot-1.4.1.pkg")
+            XCTAssertEqual(try Data(contentsOf: file), bytes)
+        }
+    }
+
+    func testWrongFilenameDigestOrPackageSizeCannotProduceInstaller() async throws {
+        let name = "HS-Shot-1.4.1.pkg"
+        let cases: [(Data, Int, SoftwareUpdateError)] = [
+            (checksum(for: "wrong.pkg", bytes: bytes), bytes.count, .invalidChecksum),
+            (checksum(for: name, bytes: Data("changed".utf8)), bytes.count, .digestMismatch),
+            (checksum(for: name, bytes: bytes), bytes.count + 1, .sizeMismatch)
+        ]
+        for (manifest, size, expected) in cases {
+            let updates = try service([release("1.4.1", packageSize: size, manifest: manifest)])
+            let next = try await updates.check(currentVersion: "1.4.0")
+            do {
+                _ = try await updates.download(XCTUnwrap(next))
+                XCTFail("An invalid installer must never be published")
+            } catch let error as SoftwareUpdateError {
+                XCTAssertEqual(error, expected)
+            }
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [])
+        }
+    }
+
+    func testAnUnofficialPackageResponseCannotSupplyTheInstaller() async throws {
+        let releaseInfo = release("1.4.1")
+        routes[repository + "/releases/download/v1.4.1/HS-Shot-1.4.1.pkg"] =
+            .init(data: bytes, source: URL(string: "https://release-assets.githubusercontent.com.example.org/file.pkg"))
+        let updates = try service([releaseInfo])
+        let next = try await updates.check(currentVersion: "1.4.0")
+        do {
+            _ = try await updates.download(XCTUnwrap(next))
+            XCTFail("Only official release asset redirects may supply a package")
+        } catch let error as SoftwareUpdateError { XCTAssertEqual(error, .invalidResponse) }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [])
+    }
+
+    func testAPIErrorIsNotReportedAsUpToDateAndForeignResponsesAreRejected() async throws {
+        for reply in [UpdateStub.Reply(data: Data(), status: 429),
+                      UpdateStub.Reply(data: Data("[]".utf8), source: URL(string: "https://example.org/list")!)] {
+            routes[api()] = reply
+            do {
+                _ = try await stubService().check(currentVersion: "1.4.1")
+                XCTFail("An error is distinct from an empty release list")
+            } catch let error as SoftwareUpdateError {
+                switch (reply.status, error) {
+                case (429, .rateLimited), (200, .invalidResponse): break
+                default: XCTFail("Unexpected update error: \(error)")
+                }
+            }
+        }
+    }
+}
+
+final class UpdateStub: URLProtocol {
+    struct Reply {
+        let data: Data
+        var status = 200
+        var source: URL?
+    }
+    private static let lock = NSLock()
+    private static var routes: [String: [String: Reply]] = [:]
+
+    static func install(routes: [String: Reply], id: String) {
+        lock.lock(); defer { lock.unlock() }
+        Self.routes[id] = routes
+    }
+
+    static func remove(id: String) {
+        lock.lock(); defer { lock.unlock() }
+        routes.removeValue(forKey: id)
+    }
+
+    private static func response(for request: URLRequest) -> Reply? {
+        lock.lock(); defer { lock.unlock() }
+        guard let id = request.value(forHTTPHeaderField: "X-HSShot-Test-ID"), let url = request.url else { return nil }
+        return routes[id]?[url.absoluteString]
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let original = request.url, let reply = Self.response(for: request) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.resourceUnavailable)); return
+        }
+        let response = HTTPURLResponse(url: reply.source ?? original, statusCode: reply.status, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Length": String(reply.data.count)])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: reply.data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}

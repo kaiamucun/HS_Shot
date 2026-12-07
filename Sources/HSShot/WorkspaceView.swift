@@ -3,7 +3,7 @@ import AppKit
 import AVFoundation
 import UniformTypeIdentifiers
 
-private let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.4.0"
+private let installNotice = "ダウンロード後は編集中の下書きを保存し、インストーラを開いてHS Shotを終了します。"
 
 struct WorkspaceView: View {
     @ObservedObject var model: AppModel
@@ -16,7 +16,10 @@ struct WorkspaceView: View {
                 header
                 Rectangle().fill(ShotTheme.border).frame(height: 1)
                 if model.section == .settings { SettingsView(model: model) }
-                else { content }
+                else {
+                    AvailableUpdateBanner(updates: model.updates)
+                    content
+                }
                 footer
             }
         }
@@ -87,13 +90,13 @@ struct WorkspaceView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Image(systemName: "lock.shield").font(.system(size: 20, weight: .light)).foregroundStyle(ShotTheme.accent.opacity(0.7))
                 Text("あなたのMacに。\nあなたのアイデアを。").font(.system(size: 15, weight: .medium)).lineSpacing(4)
-                Text("キャプチャはローカルに保存。\n外部への自動送信はありません。")
+                Text("キャプチャと編集データは、\nこのMacの中だけに保存します。")
                     .font(.system(size: 10)).lineSpacing(4).foregroundStyle(ShotTheme.muted)
             }.padding(17).frame(maxWidth: .infinity, alignment: .leading)
                 .background(ShotTheme.panel.opacity(0.55), in: RoundedRectangle(cornerRadius: 10)).padding(16)
             Divider().overlay(ShotTheme.border).padding(.horizontal, 20)
             Button { model.section = .settings } label: {
-                HStack(spacing: 10) { Image(systemName: "slider.horizontal.3"); Text("設定"); Spacer(); Text(appVersion).font(.system(size: 10, design: .monospaced)) }
+                HStack(spacing: 10) { Image(systemName: "slider.horizontal.3"); Text("設定"); Spacer(); Text(AppUpdateController.currentVersion).font(.system(size: 10, design: .monospaced)) }
                     .foregroundStyle(model.section == .settings ? ShotTheme.accent : ShotTheme.muted).padding(24)
             }.buttonStyle(.plain)
         }.background(ShotTheme.sidebar)
@@ -342,6 +345,9 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 25) {
+                settingsGroup("ソフトウェアアップデート", icon: "arrow.triangle.2.circlepath") {
+                    UpdateSettings(updates: model.updates)
+                }
                 settingsGroup("画面収録のアクセス", icon: "lock.shield") {
                     HStack {
                         VStack(alignment: .leading, spacing: 7) {
@@ -379,7 +385,7 @@ struct SettingsView: View {
                         Text(message).font(.system(size: 11)).foregroundStyle(ShotTheme.muted)
                     }
                 }
-                Text("HS Shot \(appVersion) · macOS native\n画像のOCRを含め、すべてMac上で処理します。")
+                Text("HS Shot \(AppUpdateController.currentVersion) · macOS native\n撮影・編集・画像の文字認識は、このMac内で処理します。")
                     .font(.system(size: 10)).lineSpacing(5).foregroundStyle(ShotTheme.muted)
             }.padding(30).frame(maxWidth: 850, alignment: .leading)
         }
@@ -392,5 +398,76 @@ struct SettingsView: View {
     }
     private func shortcut(_ name: String, _ keys: String) -> some View {
         HStack { Text(name).foregroundStyle(ShotTheme.text); Spacer(); Text(keys).font(.system(size: 11, design: .monospaced)).foregroundStyle(ShotTheme.muted) }.frame(maxWidth: 450)
+    }
+}
+
+private struct AvailableUpdateBanner: View {
+    @ObservedObject var updates: AppUpdateController
+
+    var body: some View {
+        if let version = updates.availableVersion {
+            HStack(spacing: 12) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.title3).foregroundStyle(ShotTheme.accent)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("HS Shot \(version) にアップデートできます")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(installNotice).font(.caption).foregroundStyle(ShotTheme.muted)
+                    if let message = updates.message {
+                        Text(message).font(.caption).foregroundStyle(ShotTheme.muted).textSelection(.enabled)
+                    }
+                }
+                Spacer()
+                InstallUpdateButton(updates: updates)
+            }
+            .padding(.horizontal, 30).padding(.vertical, 12)
+            .background(ShotTheme.accentSoft)
+        }
+    }
+}
+
+private struct InstallUpdateButton: View {
+    @ObservedObject var updates: AppUpdateController
+
+    var body: some View {
+        Button(action: updates.installAvailableUpdate) {
+            HStack(spacing: 6) {
+                if updates.isDownloading { ProgressView().controlSize(.small) }
+                Text(updates.isDownloading ? "ダウンロード中…" : "アップデート…")
+            }
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(updates.isDownloading || updates.isChecking)
+        .help(installNotice)
+    }
+}
+
+private struct UpdateSettings: View {
+    @ObservedObject var updates: AppUpdateController
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("現在のバージョン  \(AppUpdateController.currentVersion)")
+                Spacer()
+                Button(updates.isChecking ? "確認中…" : "アップデートを確認", action: updates.checkManually)
+                    .disabled(updates.isChecking || updates.isDownloading)
+            }
+            if let version = updates.availableVersion {
+                HStack {
+                    Text("バージョン \(version) が利用できます").fontWeight(.medium)
+                    Spacer()
+                    InstallUpdateButton(updates: updates)
+                }
+                Text(installNotice).font(.caption).foregroundStyle(ShotTheme.muted)
+            }
+            if let message = updates.message {
+                Text(message).foregroundStyle(ShotTheme.muted).textSelection(.enabled)
+            }
+            Divider()
+            Toggle("起動時と6時間ごとにアップデートを確認", isOn: $updates.autoCheck)
+            Toggle("新しいバージョンをmacOSの通知で知らせる",
+                   isOn: Binding(get: { updates.notificationsEnabled }, set: updates.setNotificationsEnabled))
+        }
     }
 }

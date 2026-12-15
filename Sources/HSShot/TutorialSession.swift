@@ -14,7 +14,7 @@ enum TutorialStep: String, CaseIterable {
 final class TutorialSession: ObservableObject {
     @Published private(set) var step: TutorialStep?
     @Published var history = TutorialHistory()
-    @Published var recipient: String?
+    @Published var recipient: TutorialRecipient?
     @Published var captureSelection: CGRect?
     @Published var editTool: TutorialEditTool?
     @Published var captureConflicts = Set<String>()

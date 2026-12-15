@@ -40,10 +40,10 @@ enum MediaConversionError: LocalizedError {
     case invalidImage, invalidSize, unavailable(MediaFormat), failed(MediaFormat)
     var errorDescription: String? {
         switch self {
-        case .invalidImage: "画像を読み込めません。別の画像を選んでください。"
-        case .invalidSize: "幅と高さは各1〜32,768 px、合計5,000万画素まで指定できます。"
-        case .unavailable(let format): "\(format.rawValue) に変換するには \(format.toolName ?? "対応するエンコーダー") が必要です。"
-        case .failed(let format): "\(format.rawValue) に変換できませんでした。サイズや形式を変えてください。"
+        case .invalidImage: L("画像を読み込めません。別の画像を選んでください。")
+        case .invalidSize: L("幅と高さは各1〜32,768 px、合計5,000万画素まで指定できます。")
+        case .unavailable(let format): L("%@ に変換するには %@ が必要です。", format.rawValue, format.toolName ?? L("対応するエンコーダー"))
+        case .failed(let format): L("%@ に変換できませんでした。サイズや形式を変えてください。", format.rawValue)
         }
     }
 }

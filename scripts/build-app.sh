@@ -17,6 +17,10 @@ mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources" "$PROJECT_DIR/.
 lipo -create "$ARM_PRODUCT_DIR/HSShot" "$INTEL_PRODUCT_DIR/HSShot" -output "$APP_DIR/Contents/MacOS/HSShot"
 cp "$PROJECT_DIR/Resources/Info.plist" "$APP_DIR/Contents/Info.plist"
 cp "$PROJECT_DIR/Sources/HSShot/Resources/ShotMascot.png" "$APP_DIR/Contents/Resources/ShotMascot.png"
+for language in ja en; do
+    mkdir -p "$APP_DIR/Contents/Resources/$language.lproj"
+    cp "$PROJECT_DIR/Sources/HSShot/Resources/$language.lproj/"*.strings "$APP_DIR/Contents/Resources/$language.lproj/"
+done
 /usr/bin/install -m 755 "$PROJECT_DIR/scripts/install.sh" "$APP_DIR/Contents/Resources/install.sh"
 swift "$PROJECT_DIR/scripts/make-icon.swift" "$PROJECT_DIR/.build/icon-1024.png"
 for ICON_SIZE in 16 32 128 256 512; do

@@ -47,12 +47,15 @@ struct ManualCopyOrigin {
     @Published var trim = false
     @Published var commands = false
     @Published var deletion: Set<UUID>?
-    @Published var message: String?
+    @Published var notice: (() -> String)?
+    var message: String? { notice?() }
     @Published var media: ClipItem?
     @Published var text = ""
     @Published var original = ""
     @Published var selectionRange = NSRange(location: 0, length: 0)
-    @Published var draftTitle = "テキスト"
+    // Keep the draft and its editing session intact when switching languages.
+    @Published private var draftLabel: () -> String = { L("テキスト") }
+    var draftTitle: String { draftLabel() }
     @Published var findInEditor = false
     @Published var editorSession = UUID()
     @Published var searchRequest = 0
@@ -240,17 +243,20 @@ struct ManualCopyOrigin {
         }
     }
 
+    func refreshWindowTitle() {
+        panel?.title = L("クリップボード · Waco")
+    }
+
     func show(_ requested: PasteTab) {
         cycle = nil
         guard canPresent else {
-            model.notify("撮影・録画やダイアログを閉じてから開いてください。")
+            model.notify(L("撮影・録画やダイアログを閉じてから開いてください。"))
             return
         }
         scheduledPaste?.cancel()
         if panel == nil {
             let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 850, height: 526),
                                  styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-            window.title = "クリップボード · Waco"
             window.contentMinSize = NSSize(width: 780, height: 460)
             window.isReleasedWhenClosed = false
             window.delegate = self
@@ -265,6 +271,7 @@ struct ManualCopyOrigin {
             panel = window
         }
         guard let panel else { return }
+        refreshWindowTitle()
         if !panel.isKeyWindow {
             store.poll()
             let front = NSWorkspace.shared.frontmostApplication
@@ -277,9 +284,9 @@ struct ManualCopyOrigin {
             }
             if requested == .history { query = ""; selection = PasteSelection() }
         }
-        message = nil
+        notice = nil
         tab = store.temporary && !requested.availableInTemporaryMode ? .history : requested
-        if tab != requested { message = "一時履歴を終了すると「\(requested.rawValue)」を使えます。" }
+        if tab != requested { notice = { L("一時履歴を終了すると「%@」を使えます。", requested.title) } }
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         historyVisible = panel.isVisible
@@ -325,6 +332,7 @@ struct ManualCopyOrigin {
         custom = ""
         text = ""
         original = ""
+        draftLabel = { L("テキスト") }
         textWasLast = false
         findInEditor = false
         editorSession = UUID()
@@ -332,7 +340,7 @@ struct ManualCopyOrigin {
         snippets.draft = nil
         media = nil
         commands = false
-        message = nil
+        notice = nil
         selectionRange = NSRange(location: 0, length: 0)
         tab = .history
     }
@@ -356,7 +364,7 @@ struct ManualCopyOrigin {
 
     func importCurrent() {
         guard let clip = previous() else {
-            message = "読み取れません。コピー元で履歴キーを押すか、除外設定とアクセス権を確認してください。"
+            notice = { L("読み取れません。コピー元で履歴キーを押すか、除外設定とアクセス権を確認してください。") }
             return
         }
         kind = nil
@@ -389,7 +397,7 @@ struct ManualCopyOrigin {
     func requestDeletion() {
         let entries = selectedEntries(in: rows)
         guard !entries.isEmpty, entries.allSatisfy({ if case .clip = $0 { return true }; return false }) else {
-            message = "コピー履歴だけを選んでください。撮影画像はライブラリで管理します。"
+            notice = { L("コピー履歴だけを選んでください。撮影画像はライブラリで管理します。") }
             return
         }
         deletion = Set(entries.map(\.id))
@@ -402,8 +410,8 @@ struct ManualCopyOrigin {
                 return item
             }
             let batch = try PasteBatch(clips, separator: separator.value(custom), trim: clips.count > 1 && trim)
-            if case .text(let combined) = batch { beginText(combined, title: "まとめたテキスト") }
-        } catch { message = error.localizedDescription }
+            if case .text(let combined) = batch { beginText(combined, title: L("まとめたテキスト")) }
+        } catch { notice = { error.localizedDescription } }
     }
 
     func resume() {
@@ -413,13 +421,13 @@ struct ManualCopyOrigin {
         else { show(.editor) }
     }
 
-    func beginText(_ value: String, title: String) {
+    func beginText(_ value: String, title: @autoclosure @escaping () -> String) {
         if text != original && !text.isEmpty && text != value {
             let alert = NSAlert()
-            alert.messageText = "編集中のテキストを置き換えますか？"
-            alert.informativeText = "今の変更は失われます。"
-            alert.addButton(withTitle: "置き換える")
-            alert.addButton(withTitle: "キャンセル")
+            alert.messageText = L("編集中のテキストを置き換えますか？")
+            alert.informativeText = L("今の変更は失われます。")
+            alert.addButton(withTitle: L("置き換える"))
+            alert.addButton(withTitle: L("キャンセル"))
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
         selectionRange = NSRange(location: 0, length: 0)
@@ -427,7 +435,7 @@ struct ManualCopyOrigin {
         findInEditor = false
         text = value
         original = value
-        draftTitle = title
+        draftLabel = title
         textWasLast = true
         tab = .editor
     }
@@ -443,23 +451,25 @@ struct ManualCopyOrigin {
         switch clip.kind {
         case .image: editImage(clip.imageData)
         case .color: openTools(clip)
-        case .files: beginText(clip.files.map(\.path).joined(separator: "\n"), title: "ファイルパス")
-        default: beginText(clip.text, title: clip.kind.title)
+        case .files: beginText(clip.files.map(\.path).joined(separator: "\n"), title: L("ファイルパス"))
+        default:
+            let kind = clip.kind
+            beginText(clip.text, title: kind.title)
         }
     }
 
     func editImage(_ data: Data?) {
-        guard let data else { message = LibraryError.invalidImage.localizedDescription; return }
+        guard let data else { notice = { LibraryError.invalidImage.localizedDescription }; return }
         if store.temporary {
             let alert = NSAlert()
-            alert.messageText = "撮影ライブラリで編集しますか？"
-            alert.informativeText = "変更すると元画像を含む下書きが通常のライブラリに保存されます。一時履歴を終了しても残ります。"
-            alert.addButton(withTitle: "キャンセル")
-            alert.addButton(withTitle: "編集へ進む")
+            alert.messageText = L("撮影ライブラリで編集しますか？")
+            alert.informativeText = L("変更すると元画像を含む下書きが通常のライブラリに保存されます。一時履歴を終了しても残ります。")
+            alert.addButton(withTitle: L("キャンセル"))
+            alert.addButton(withTitle: L("編集へ進む"))
             guard alert.runModal() == .alertSecondButtonReturn else { return }
         }
         do { try model.editCopiedImage(data); hide() }
-        catch { message = error.localizedDescription }
+        catch { notice = { error.localizedDescription } }
     }
 
     func openTools(_ clip: ClipItem) {
@@ -484,21 +494,21 @@ struct ManualCopyOrigin {
 
     func withEntry(_ entry: PasteEntry, perform: (ClipItem) -> Void) {
         do { try perform(entry.resolve(in: model.library)) }
-        catch { message = error.localizedDescription }
+        catch { notice = { error.localizedDescription } }
     }
 
     func recognize(_ clip: ClipItem) {
         recognition?.cancel()
-        if !clip.ocr.isEmpty { beginText(clip.ocr, title: "画像の認識結果"); return }
+        if !clip.ocr.isEmpty { beginText(clip.ocr, title: L("画像の認識結果")); return }
         guard let data = clip.imageData, let image = NSImage(data: data) else { return }
-        message = "画像内の文字を読み取っています…"
+        notice = { L("画像内の文字を読み取っています…") }
         recognition = Task { [weak self] in
             do {
                 let result = try await ImageServices.recognizeText(in: image)
                 guard !Task.isCancelled else { return }
-                self?.message = result.isEmpty ? "文字が見つかりませんでした。" : nil
-                if !result.isEmpty { self?.beginText(result, title: "画像の認識結果") }
-            } catch { if !Task.isCancelled { self?.message = error.localizedDescription } }
+                self?.notice = result.isEmpty ? { L("文字が見つかりませんでした。") } : nil
+                if !result.isEmpty { self?.beginText(result, title: L("画像の認識結果")) }
+            } catch { if !Task.isCancelled { self?.notice = { error.localizedDescription } } }
         }
     }
 
@@ -517,7 +527,7 @@ struct ManualCopyOrigin {
                 return item
             }
             send(clips, paste: paste)
-        } catch { message = error.localizedDescription }
+        } catch { notice = { error.localizedDescription } }
     }
 
     func copy(_ items: [ClipItem]) -> Bool {
@@ -528,8 +538,8 @@ struct ManualCopyOrigin {
             lastSentTextChange = nil
             if case .text = batch, !store.temporary { lastSentTextChange = board.changeCount }
             store.ignoreCurrentChange()
-        } catch { message = error.localizedDescription; return false }
-        message = "コピーしました。"
+        } catch { notice = { error.localizedDescription }; return false }
+        notice = { L("コピーしました。") }
         return true
     }
 
@@ -537,7 +547,7 @@ struct ManualCopyOrigin {
         guard copy(items), paste else { return }
         let board = board()
         guard let target, ApplicationRecipient(app: target).canPaste else {
-            message = "コピーしました。貼り付け先で ⌘V を押してください。"
+            notice = { L("コピーしました。貼り付け先で ⌘V を押してください。") }
             return
         }
         let recipient = ApplicationRecipient(app: target)
@@ -546,7 +556,7 @@ struct ManualCopyOrigin {
         scheduledPaste?.cancel()
         scheduledPaste = Task { [weak self] in
             let result = await PasteDelivery.deliver(to: recipient, board: board, change: change)
-            if result == .manual { self?.model.notify("コピーしました。⌘V で貼り付けてください。") }
+            if result == .manual { self?.model.notify(L("コピーしました。⌘V で貼り付けてください。")) }
         }
     }
 

@@ -79,9 +79,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         window.center()
         super.init(window: window)
         window.delegate = self
-        window.contentView = NSHostingView(rootView: EditorWorkspace(document: document, imageTitle: title, forSharing: forSharing, onDone: { [weak self] copy in
+        let host = NSHostingView(rootView: EditorWorkspace(document: document, imageTitle: title, forSharing: forSharing, onDone: { [weak self] copy in
             try self?.completeEditing(copyTo: copy ? .general : nil)
         }))
+        // Keep the editor's minimum size stable when the toolbar labels change language.
+        host.sizingOptions = []
+        window.contentView = host
         window.appearance = NSAppearance(named: .aqua)
         revisionSubscription = document.$revision.dropFirst().sink { [weak self] _ in self?.scheduleAutosave() }
     }
@@ -104,11 +107,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private func scheduleAutosave() {
         guard onAutosave != nil else { return }
         pendingAutosave?.cancel()
-        editingDocument.autosaveStatus = "変更を保存中…"
+        editingDocument.autosaveMessage = { L("変更を保存中…") }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            do { try self.autosaveNow() }
-            catch { self.editingDocument.autosaveStatus = "自動保存できません：\(error.localizedDescription)" }
+            // autosaveNow publishes any failure in the editor footer.
+            try? self.autosaveNow()
         }
         pendingAutosave = work
         DispatchQueue.main.asyncAfter(deadline: .now() + autosaveDelay, execute: work)
@@ -123,9 +126,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             guard let image = editingDocument.autosaveImage() else { throw LibraryError.invalidImage }
             try onAutosave(image)
             savedRevision = revision
-            editingDocument.autosaveStatus = "自動保存済み"
+            editingDocument.autosaveMessage = { L("自動保存済み") }
         } catch {
-            editingDocument.autosaveStatus = "自動保存できません：\(error.localizedDescription)"
+            editingDocument.autosaveMessage = { L("自動保存できません：%@", error.localizedDescription) }
             throw error
         }
     }
@@ -139,8 +142,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         do { try flushAutosave(); return true }
         catch {
             let alert = NSAlert(error: error)
-            alert.messageText = "編集内容を保存できませんでした"
-            alert.informativeText = "編集画面を開いたままにしています。\n\(error.localizedDescription)\n空き容量や保存先を確認して、もう一度閉じてください。"
+            alert.messageText = L("編集内容を保存できませんでした")
+            alert.informativeText = L("編集画面を開いたままにしています。\n%@\n空き容量や保存先を確認して、もう一度閉じてください。", error.localizedDescription)
             alert.runModal()
             return false
         }
@@ -181,11 +184,12 @@ private struct EditorWorkspace: View {
         .background(ShotTheme.background)
         .foregroundStyle(ShotTheme.text)
         .tint(ShotTheme.accent)
+        .environment(\.locale, AppLanguage.shared.locale)
         .preferredColorScheme(.light)
         .background {
             Group {
-                Button("元に戻す", action: document.undo).keyboardShortcut("z", modifiers: .command).disabled(!document.canUndo)
-                Button("やり直す", action: document.redo).keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!document.canRedo)
+                Button(L("元に戻す"), action: document.undo).keyboardShortcut("z", modifiers: .command).disabled(!document.canUndo)
+                Button(L("やり直す"), action: document.redo).keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!document.canRedo)
             }.hidden()
         }
     }
@@ -194,20 +198,20 @@ private struct EditorWorkspace: View {
         HStack(spacing: 18) {
             Image(systemName: "viewfinder").font(.system(size: 22, weight: .semibold)).foregroundStyle(ShotTheme.accent)
             VStack(alignment: .leading, spacing: 3) {
-                Text(forSharing ? "共有用の画像を編集" : "画像を仕上げる").font(.system(size: 16, weight: .semibold))
+                Text(forSharing ? L("共有用の画像を編集") : L("画像を仕上げる")).font(.system(size: 16, weight: .semibold))
                 Text(imageTitle).font(.system(size: 11)).foregroundStyle(ShotTheme.muted).lineLimit(1)
             }
             Spacer()
             HStack(spacing: 4) {
                 Button(action: document.undo) { Image(systemName: "arrow.uturn.backward").frame(width: 30, height: 28) }
-                    .help("元に戻す ⌘Z").disabled(!document.canUndo)
+                    .help(L("元に戻す ⌘Z")).disabled(!document.canUndo)
                 Button(action: document.redo) { Image(systemName: "arrow.uturn.forward").frame(width: 30, height: 28) }
-                    .help("やり直す ⇧⌘Z").disabled(!document.canRedo)
+                    .help(L("やり直す ⇧⌘Z")).disabled(!document.canRedo)
             }.buttonStyle(.borderless)
             Rectangle().fill(ShotTheme.border).frame(width: 1, height: 24)
-            Button(action: copyImage) { Label("コピー", systemImage: "doc.on.doc") }
+            Button(action: copyImage) { Label(L("コピー"), systemImage: "doc.on.doc") }
                 .keyboardShortcut("c", modifiers: .command)
-            Button(action: exportImage) { Label("書き出す", systemImage: "square.and.arrow.up") }
+            Button(action: exportImage) { Label(L("書き出す"), systemImage: "square.and.arrow.up") }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
             if forSharing {
                 doneButton(copy: false, primary: false)
@@ -228,7 +232,7 @@ private struct EditorWorkspace: View {
         Button {
             finishEditing(copy: copy)
         } label: {
-            Label(copy ? "編集済みをコピーして完了" : "完了", systemImage: copy ? "doc.on.clipboard" : "checkmark")
+            Label(copy ? L("編集済みをコピーして完了") : L("完了"), systemImage: copy ? "doc.on.clipboard" : "checkmark")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(primary ? ShotTheme.onAccent : ShotTheme.text)
                 .padding(.horizontal, 10).padding(.vertical, 8)
@@ -236,7 +240,7 @@ private struct EditorWorkspace: View {
         }
         .keyboardShortcut(copy ? .return : "s", modifiers: .command)
         .buttonStyle(.plain)
-        .help(copy ? "編集後の画像をコピーし、保存して閉じる ⌘↩" : "編集内容を保存して閉じる ⌘S")
+        .help(copy ? L("編集後の画像をコピーし、保存して閉じる ⌘↩") : L("編集内容を保存して閉じる ⌘S"))
     }
 
     private var toolRail: some View {
@@ -245,7 +249,7 @@ private struct EditorWorkspace: View {
                 Button {
                     document.tool = tool
                     if tool != .select { document.select(nil) }
-                    document.status = tool == .select ? "注釈をクリックして選択 / 文字はダブルクリックで修正 / 矢印・線は両端を調整" : tool == .text ? "画像をクリックして入力。Enter で確定 / Esc で取消" : tool == .number ? "画像をクリックして連番を配置" : "\(tool.title)：画像の上をドラッグ"
+                    document.statusMessage = { tool.instructions }
                 } label: {
                     Image(systemName: tool.symbol)
                         .font(.system(size: 17, weight: .medium))
@@ -277,14 +281,14 @@ private struct EditorWorkspace: View {
     private var inspectorContent: some View {
         VStack(alignment: .leading, spacing: 23) {
             VStack(alignment: .leading, spacing: 7) {
-                Text(document.selectedAnnotationID == nil ? "編集ツール" : "選択した注釈").font(.system(size: 10, weight: .semibold)).tracking(1.5).foregroundStyle(ShotTheme.muted)
+                Text(document.selectedAnnotationID == nil ? L("編集ツール") : L("選択した注釈")).font(.system(size: 10, weight: .semibold)).tracking(1.5).foregroundStyle(ShotTheme.muted)
                 Label(inspectorTool.title, systemImage: inspectorTool.symbol).font(.system(size: 18, weight: .semibold))
             }
             Divider().overlay(ShotTheme.border)
             VStack(alignment: .leading, spacing: 12) {
-                inspectorLabel("スタイル")
+                inspectorLabel(L("スタイル"))
                 if ![EditorTool.redact, .pixelate, .crop].contains(inspectorTool) {
-                    ColorPicker("カラー", selection: Binding(get: { Color(nsColor: document.inspectorColor) }, set: { document.setColor(NSColor($0)) }), supportsOpacity: false)
+                    ColorPicker(L("カラー"), selection: Binding(get: { Color(nsColor: document.inspectorColor) }, set: { document.setColor(NSColor($0)) }), supportsOpacity: false)
                         .font(.system(size: 12))
                     HStack(spacing: 9) {
                         ForEach(Array(palette.enumerated()), id: \.offset) { _, color in
@@ -292,13 +296,13 @@ private struct EditorWorkspace: View {
                                 Circle().fill(Color(nsColor: color)).frame(width: 21, height: 21)
                                     .overlay(Circle().stroke(ShotTheme.border, lineWidth: 1))
                                     .overlay(Circle().stroke(document.inspectorColor.isEqual(color) ? ShotTheme.accent : .clear, lineWidth: 2).padding(-3))
-                            }.buttonStyle(.plain).accessibilityLabel("注釈カラー")
+                            }.buttonStyle(.plain).accessibilityLabel(L("注釈カラー"))
                         }
                     }
                 }
                 if ![EditorTool.text, .number, .highlight, .redact, .pixelate, .crop].contains(inspectorTool) {
                     HStack {
-                        Text("線の太さ").font(.system(size: 12))
+                        Text(L("線の太さ")).font(.system(size: 12))
                         Spacer()
                         Text("\(Int(document.inspectorLineWidth)) px").font(.system(size: 11, design: .monospaced)).foregroundStyle(ShotTheme.muted)
                     }.padding(.top, 8)
@@ -306,7 +310,7 @@ private struct EditorWorkspace: View {
                 }
                 if [.text, .number].contains(inspectorTool) || (document.tool == .select && document.selectedAnnotationID == nil) {
                     HStack {
-                        Text("文字サイズ").font(.system(size: 12))
+                        Text(L("文字サイズ")).font(.system(size: 12))
                         Spacer()
                         Text("\(Int(document.inspectorFontSize)) px").font(.system(size: 11, design: .monospaced)).foregroundStyle(ShotTheme.muted)
                     }
@@ -315,52 +319,52 @@ private struct EditorWorkspace: View {
             }
             if document.tool == .select {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(document.selectedAnnotation.map(AnnotationCanvas.selectionHelp) ?? "クリックで選択、ドラッグで移動。文字はダブルクリックで修正、矢印・線は両端の丸で調整できます。")
+                    Text(document.selectedAnnotation.map(AnnotationCanvas.selectionHelp) ?? L("クリックで選択、ドラッグで移動。文字はダブルクリックで修正、矢印・線は両端の丸で調整できます。"))
                         .font(.system(size: 11)).foregroundStyle(ShotTheme.muted)
                     if document.selectedAnnotationID != nil {
                         Button(role: .destructive, action: document.removeSelected) {
-                            Label("選択した注釈を削除", systemImage: "trash")
+                            Label(L("選択した注釈を削除"), systemImage: "trash")
                         }.font(.system(size: 11))
                     }
                 }
             }
             if document.tool == .text {
                 VStack(alignment: .leading, spacing: 9) {
-                    inspectorLabel("テキスト")
-                    TextField("配置するテキスト", text: $document.text, axis: .vertical)
+                    inspectorLabel(L("テキスト"))
+                    TextField(L("配置するテキスト"), text: $document.text, axis: .vertical)
                         .textFieldStyle(.roundedBorder).lineLimit(2...4)
-                    Text("画像をクリック → 入力 → Enter で確定").font(.system(size: 10)).foregroundStyle(ShotTheme.muted)
+                    Text(L("画像をクリック → 入力 → Enter で確定")).font(.system(size: 10)).foregroundStyle(ShotTheme.muted)
                 }
             }
             if inspectorTool == .redact || inspectorTool == .pixelate {
-                Text(inspectorTool == .redact ? "秘匿範囲は不透明な黒で塗りつぶします。共有前に出力画像をご確認ください。" : "ピクセル化は装飾用です。機密情報には「塗りつぶし秘匿」を使用してください。")
+                Text(inspectorTool == .redact ? L("秘匿範囲は不透明な黒で塗りつぶします。共有前に出力画像をご確認ください。") : L("ピクセル化は装飾用です。機密情報には「塗りつぶし秘匿」を使用してください。"))
                     .font(.system(size: 11)).foregroundStyle(ShotTheme.muted).fixedSize(horizontal: false, vertical: true)
             }
             Divider().overlay(ShotTheme.border)
             VStack(alignment: .leading, spacing: 13) {
-                inspectorLabel("背景と余白")
-                Picker("背景", selection: Binding(get: { document.state.background }, set: { value in document.change { $0.background = value } })) {
+                inspectorLabel(L("背景と余白"))
+                Picker(L("背景"), selection: Binding(get: { document.state.background }, set: { value in document.change { $0.background = value } })) {
                     ForEach(EditorBackground.allCases) { background in Text(background.title).tag(background) }
                 }.labelsHidden().frame(maxWidth: .infinity)
                 HStack {
-                    Text("余白").font(.system(size: 12))
+                    Text(L("余白")).font(.system(size: 12))
                     Spacer()
-                    Picker("余白", selection: Binding(get: { document.state.padding }, set: { document.setPadding($0) })) {
+                    Picker(L("余白"), selection: Binding(get: { document.state.padding }, set: { document.setPadding($0) })) {
                         ForEach(Array(Set([0, 16, 32, 64, 96, 128, document.state.padding])).sorted(), id: \.self) { Text("\($0) px").tag($0) }
                     }.labelsHidden().frame(width: 96)
                 }
                 if document.state.crop != nil {
-                    Button("切り抜きを解除") { document.change { $0.crop = nil } }.font(.system(size: 11))
+                    Button(L("切り抜きを解除")) { document.change { $0.crop = nil } }.font(.system(size: 11))
                 }
             }
             Spacer(minLength: 0)
             VStack(alignment: .leading, spacing: 12) {
-                inspectorLabel("書き出し形式")
-                Picker("形式", selection: $exportJPEG) {
+                inspectorLabel(L("書き出し形式"))
+                Picker(L("形式"), selection: $exportJPEG) {
                     Text("PNG").tag(false)
                     Text("JPEG").tag(true)
                 }.pickerStyle(.segmented).labelsHidden()
-                Text(exportJPEG ? "JPEG・高画質 / 透明部分は白" : "PNG・ロスレス / 透明背景に対応")
+                Text(exportJPEG ? L("JPEG・高画質 / 透明部分は白") : L("PNG・ロスレス / 透明背景に対応"))
                     .font(.system(size: 10)).foregroundStyle(ShotTheme.muted)
                 HStack {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -375,18 +379,18 @@ private struct EditorWorkspace: View {
     private var footer: some View {
         HStack(spacing: 9) {
             Circle().fill(ShotTheme.accent).frame(width: 5, height: 5)
-            Text(document.status).lineLimit(1)
+            Text(document.status).lineLimit(1).help(document.status)
             Spacer()
-            Picker("表示倍率", selection: $zoom) {
+            Picker(L("表示倍率"), selection: $zoom) {
                 ForEach(CanvasZoom.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .fixedSize().controlSize(.small)
-            .help("拡大中はスクロールまたはスペース＋ドラッグで移動できます")
+            .help(L("拡大中はスクロールまたはスペース＋ドラッグで移動できます"))
             Text(document.autosaveStatus).lineLimit(1).help(document.autosaveStatus)
             Text("・")
-            Text("\(document.state.annotations.count) 個の注釈")
+            Text(LF("%@ 個の注釈", document.state.annotations.count))
             Text("・")
-            Text("原本は保持されます")
+            Text(L("原本は保持されます"))
         }
         .font(.system(size: 10))
         .foregroundStyle(ShotTheme.muted)
@@ -405,25 +409,25 @@ private struct EditorWorkspace: View {
         do {
             try onDone(copy)
         } catch {
-            document.status = error.localizedDescription
+            document.statusMessage = { error.localizedDescription }
             showFailure(error.localizedDescription)
         }
     }
     private func copyImage() {
         NSApp.keyWindow?.makeFirstResponder(nil)
-        guard let image = document.exportedImage() else { showFailure("画像の生成に失敗しました。"); return }
+        guard let image = document.exportedImage() else { showFailure(L("画像の生成に失敗しました。")); return }
         do {
             try EditedClipboard.write(EditedClipboard.encode(image), to: .general)
-            document.status = "編集した画像をコピーしました"
+            document.statusMessage = { L("編集した画像をコピーしました") }
         } catch { showFailure(error.localizedDescription) }
     }
     private func exportImage() {
         NSApp.keyWindow?.makeFirstResponder(nil)
-        guard let image = document.exportedImage(), let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { showFailure("画像の生成に失敗しました。余白や切り抜き範囲を調整してください。"); return }
+        guard let image = document.exportedImage(), let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { showFailure(L("画像の生成に失敗しました。余白や切り抜き範囲を調整してください。")); return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [exportJPEG ? .jpeg : .png]
         panel.nameFieldStringValue = imageTitle.replacingOccurrences(of: "/", with: "-") + "-edited." + (exportJPEG ? "jpg" : "png")
-        panel.title = "編集した画像を書き出す"
+        panel.title = L("編集した画像を書き出す")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         var output = cg
         if exportJPEG, let context = EditorRenderer.context(width: cg.width, height: cg.height) {
@@ -432,15 +436,15 @@ private struct EditorWorkspace: View {
             context.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
             if let flattened = context.makeImage() { output = flattened }
         }
-        guard let data = NSBitmapImageRep(cgImage: output).representation(using: exportJPEG ? .jpeg : .png, properties: [.compressionFactor: 0.92]) else { showFailure("選択した形式で書き出せませんでした。"); return }
+        guard let data = NSBitmapImageRep(cgImage: output).representation(using: exportJPEG ? .jpeg : .png, properties: [.compressionFactor: 0.92]) else { showFailure(L("選択した形式で書き出せませんでした。")); return }
         do {
             try data.write(to: url, options: .atomic)
-            document.status = "\(url.lastPathComponent) を書き出しました"
+            document.statusMessage = { L("%@ を書き出しました", url.lastPathComponent) }
         } catch { showFailure(error.localizedDescription) }
     }
     private func showFailure(_ message: String) {
         let alert = NSAlert()
-        alert.messageText = "操作を完了できませんでした"
+        alert.messageText = L("操作を完了できませんでした")
         alert.informativeText = message
         alert.runModal()
     }
@@ -469,7 +473,7 @@ private enum EditedClipboard {
     static func write(_ png: Data, to pasteboard: NSPasteboard) throws {
         pasteboard.clearContents()
         guard pasteboard.setData(png, forType: .png) else {
-            throw NSError(domain: "HSShot.Clipboard", code: 1, userInfo: [NSLocalizedDescriptionKey: "編集済み画像をコピーできませんでした。もう一度コピーしてください。"])
+            throw NSError(domain: "HSShot.Clipboard", code: 1, userInfo: [NSLocalizedDescriptionKey: L("編集済み画像をコピーできませんでした。もう一度コピーしてください。")])
         }
     }
 }

@@ -123,7 +123,7 @@ struct LibraryRecovery {
         let kind: MediaKind = ext == "png" ? .image : .video
         let createdAt = media.creationDate ?? .distantPast
         if kind == .video {
-            return CaptureItem(id: id, title: "復元した録画", filename: url.lastPathComponent, kind: .video,
+            return CaptureItem(id: id, title: L("復元した録画"), filename: url.lastPathComponent, kind: .video,
                                createdAt: createdAt, width: 0, height: 0, byteCount: Int64(bytes), isFavorite: false)
         }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
@@ -133,7 +133,7 @@ struct LibraryRecovery {
               let height = props[kCGImagePropertyPixelHeight] as? Int else { return nil }
         let project = url.deletingPathExtension().appendingPathExtension("hsedit.json")
         let sidecar = try regularFile(project)
-        var item = CaptureItem(id: id, title: "復元した画像", filename: url.lastPathComponent, kind: .image,
+        var item = CaptureItem(id: id, title: L("復元した画像"), filename: url.lastPathComponent, kind: .image,
                                createdAt: createdAt, width: width, height: height,
                                byteCount: Int64(bytes) + Int64(sidecar?.fileSize ?? 0), isFavorite: false)
         if let sidecar {
@@ -149,7 +149,7 @@ struct LibraryRecovery {
             // Without an index there is no reliable completion marker. Recover the
             // editable pixels as a draft so the user can review and complete them.
             item.isDraft = true
-            item.title = (header?.sourceTitle ?? "復元した画像") + " — 編集中"
+            item.title = L("%@ — 編集中", header?.sourceTitle ?? L("復元した画像"))
         }
         if FileManager.default.fileExists(atPath: protectionMarker(item).path) { item.isProtectedSource = true }
         return item

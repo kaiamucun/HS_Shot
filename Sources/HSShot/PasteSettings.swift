@@ -13,41 +13,42 @@ struct PasteSettings: View {
 
     var body: some View {
         Form {
-            Section("保存とプライバシー") {
-                Toggle("一時履歴を使用", isOn: Binding(get: { store.temporary }, set: { _ in confirmMode = true }))
-                    .alert(store.temporary ? "一時履歴を終了しますか？" : "一時履歴に切り替えますか？",
+            LabeledContent(L("表示言語")) { LanguageMenu() }
+            Section(L("保存とプライバシー")) {
+                Toggle(L("一時履歴を使用"), isOn: Binding(get: { store.temporary }, set: { _ in confirmMode = true }))
+                    .alert(store.temporary ? L("一時履歴を終了しますか？") : L("一時履歴に切り替えますか？"),
                            isPresented: $confirmMode) {
-                        Button("キャンセル", role: .cancel) {}
-                        Button("切り替える") { store.temporary.toggle() }
+                        Button(L("キャンセル"), role: .cancel) {}
+                        Button(L("切り替える")) { store.temporary.toggle() }
                     } message: {
-                        Text(store.temporary ? "一時履歴と今回のテキスト編集を消去します。システムのクリップボードは残ります。" :
-                                "パネル内のテキスト編集をリセットします。必要な内容は先に保存してください。")
+                        Text(store.temporary ? L("一時履歴と今回のテキスト編集を消去します。システムのクリップボードは残ります。") :
+                                L("パネル内のテキスト編集をリセットします。必要な内容は先に保存してください。"))
                     }
-                Text("通常の履歴、スニペット、最近のファイルを隠し、今回のコピーをメモリ内だけに保持します。切り替えるとテキスト編集がリセットされ、一時履歴は終了時に消えます。")
+                Text(L("通常の履歴、スニペット、最近のファイルを隠し、今回のコピーをメモリ内だけに保持します。切り替えるとテキスト編集がリセットされ、一時履歴は終了時に消えます。"))
                     .font(.caption).foregroundStyle(.secondary)
-                Text("コピー履歴はこのMacで暗号化し、鍵はキーチェーンに保存します。自動収集をオフにしても保存済みの履歴は残ります。")
+                Text(L("コピー履歴はこのMacで暗号化し、鍵はキーチェーンに保存します。自動収集をオフにしても保存済みの履歴は残ります。"))
                     .font(.caption).foregroundStyle(.secondary)
-                Toggle("URLのプレビューを自動取得", isOn: $linkPreviews)
-                Text("オンにすると、履歴で選択中のHTTPSサイトに直接アクセスし、タイトル・説明・アイコンを取得します。URLのパスや検索パラメータもサイトに送信されます。限定公開のリンクなどを扱うときはオフにしてください。一時履歴では取得しません。")
+                Toggle(L("URLのプレビューを自動取得"), isOn: $linkPreviews)
+                Text(L("オンにすると、履歴で選択中のHTTPSサイトに直接アクセスし、タイトル・説明・アイコンを取得します。URLのパスや検索パラメータもサイトに送信されます。限定公開のリンクなどを扱うときはオフにしてください。一時履歴では取得しません。"))
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
-                    Stepper("上限 \(limit)件", value: $limit, in: 1...1000)
-                    Stepper("保存 \(days)日", value: $days, in: 1...365)
-                    Button("適用…") { apply = true }.disabled(limit == store.maxCount && days == store.retentionDays)
+                    Stepper(LF("上限 %@件", limit), value: $limit, in: 1...1000)
+                    Stepper(LF("保存 %@日", days), value: $days, in: 1...365)
+                    Button(L("適用…")) { apply = true }.disabled(limit == store.maxCount && days == store.retentionDays)
                 }
-                Button("ピン留め以外の履歴を消去…", role: .destructive) { clear = true }
-                Text("機密・一時データの指定や主なパスワード管理アプリは除外します。コピー元は前面のアプリ等から推定するため、機密情報を扱う間は自動収集をオフにしてください。")
+                Button(L("ピン留め以外の履歴を消去…"), role: .destructive) { clear = true }
+                Text(L("機密・一時データの指定や主なパスワード管理アプリは除外します。コピー元は前面のアプリ等から推定するため、機密情報を扱う間は自動収集をオフにしてください。"))
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
-                    Text("除外するアプリのバンドルID（1行に1件）")
+                    Text(L("除外するアプリのバンドルID（1行に1件）"))
                     Spacer()
-                    Button("アプリを追加…", action: chooseApplication)
+                    Button(L("アプリを追加…"), action: chooseApplication)
                 }
                 TextEditor(text: $store.excludedApps).font(.system(.body, design: .monospaced))
                     .frame(height: 62).overlay(RoundedRectangle(cornerRadius: 5).stroke(ShotTheme.border))
             }
-            Section("ショートカット") {
-                Text("Pacoなどと同じキーを使う場合は、どちらか一方を変更してください。操作メニューは履歴内でのみ有効です。")
+            Section(L("ショートカット")) {
+                Text(L("Pacoなどと同じキーを使う場合は、どちらか一方を変更してください。操作メニューは履歴内でのみ有効です。"))
                     .font(.caption).foregroundStyle(.secondary)
                 ForEach(PasteAction.allCases, id: \.self) { action in
                     Picker(action.title, selection: Binding(
@@ -59,49 +60,49 @@ struct PasteSettings: View {
                         }
                     }
                     if shortcuts.conflicts.contains(action) {
-                        Text("このキーは登録できませんでした。別の組み合わせを選んでください。").foregroundStyle(.orange)
+                        Text(L("このキーは登録できませんでした。別の組み合わせを選んでください。")).foregroundStyle(.orange)
                     }
                     if action == .history {
-                        Text("履歴キーを1回押すと一覧が開きます。例えば ⌘⇧V なら、⌘⇧ を押したまま V を押すたびに次の項目に移ります。項目を選んでから修飾キーをすべて離すと貼り付けます。Esc で中止できます。")
+                        Text(L("履歴キーを1回押すと一覧が開きます。例えば ⌘⇧V なら、⌘⇧ を押したまま V を押すたびに次の項目に移ります。項目を選んでから修飾キーをすべて離すと貼り付けます。Esc で中止できます。"))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Toggle("⌘を押したまま C を2回押して編集", isOn: Binding(
+                Toggle(L("⌘を押したまま C を2回押して編集"), isOn: Binding(
                     get: { shortcuts.doubleCopy }, set: shortcuts.setDoubleCopy
                 ))
-                Text("自動貼り付けと2回押しにはアクセシビリティの許可が必要です。2回押しをオンにすると、ほかのアプリでのキー操作を検出します。キー入力は保存しません。画像は変更すると原本を含む下書きが撮影ライブラリに残ります。")
+                Text(L("自動貼り付けと2回押しにはアクセシビリティの許可が必要です。2回押しをオンにすると、ほかのアプリでのキー操作を検出します。キー入力は保存しません。画像は変更すると原本を含む下書きが撮影ライブラリに残ります。"))
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
-                    Text(AXIsProcessTrusted() ? "アクセシビリティ許可済み" : "手動でコピー・貼り付けが使えます")
+                    Text(AXIsProcessTrusted() ? L("アクセシビリティ許可済み") : L("手動でコピー・貼り付けが使えます"))
                     Spacer()
-                    Button("システム設定を開く") {
+                    Button(L("システム設定を開く")) {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
                             NSWorkspace.shared.open(url)
                         }
                     }
-                    Button("再確認", action: shortcuts.retry)
+                    Button(L("再確認"), action: shortcuts.retry)
                 }
                 if shortcuts.doubleCopy && !shortcuts.listening {
-                    Text("2回押しの検出は停止中です。アクセスを許可して再確認してください。").foregroundStyle(.orange)
+                    Text(L("2回押しの検出は停止中です。アクセスを許可して再確認してください。")).foregroundStyle(.orange)
                 }
             }
         }.formStyle(.grouped)
             .frame(minHeight: 0, maxHeight: .infinity)
             .onAppear { days = store.retentionDays; limit = store.maxCount }
-            .alert("ピン留め以外のコピー履歴を削除しますか？", isPresented: $clear) {
-                Button("キャンセル", role: .cancel) {}
-                Button("消去", role: .destructive) { store.clearUnpinned() }
+            .alert(L("ピン留め以外のコピー履歴を削除しますか？"), isPresented: $clear) {
+                Button(L("キャンセル"), role: .cancel) {}
+                Button(L("消去"), role: .destructive) { store.clearUnpinned() }
             }
-            .alert("保存条件を変更しますか？", isPresented: $apply) {
-                Button("キャンセル", role: .cancel) {}
-                Button("適用") {
+            .alert(L("保存条件を変更しますか？"), isPresented: $apply) {
+                Button(L("キャンセル"), role: .cancel) {}
+                Button(L("適用")) {
                     // Apply expansions before reductions to avoid transiently
                     // pruning more history than the new combined limits require.
                     if days > store.retentionDays { store.retentionDays = days }
                     store.maxCount = limit
                     store.retentionDays = days
                 }
-            } message: { Text("新しい条件を超えた未固定の履歴は削除されます。") }
+            } message: { Text(L("新しい条件を超えた未固定の履歴は削除されます。")) }
     }
 
     private func chooseApplication() {

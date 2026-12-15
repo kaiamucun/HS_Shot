@@ -10,6 +10,60 @@ final class EditorTests: XCTestCase {
         return context.makeImage()!
     }
 
+    @MainActor func testLanguageSwitchUpdatesOpenEditorWithoutChangingAnnotations() throws {
+        _ = NSApplication.shared
+        let language = AppLanguage.shared
+        let initial = language.selection
+        defer { language.selection = initial }
+        language.selection = .japanese
+        let base = NSImage(cgImage: fixture(width: 480, height: 300), size: .zero)
+        let document = try XCTUnwrap(EditorDocument(image: base))
+        XCTAssertEqual(document.text, "テキスト")
+        document.add(EditorAnnotation(tool: .text, points: [CGPoint(x: 170, y: 130)], color: .white, width: 2, text: "テキスト"))
+        let revision = document.revision
+        XCTAssertEqual(document.status, "テキストを追加しました")
+        let controller = EditorWindowController(document: document, title: "Example", forSharing: true,
+                                                onSave: { _ in XCTFail("Unrequested save") }, onClose: {})
+        defer { controller.window?.close() }
+        let window = try XCTUnwrap(controller.window)
+        let host = try XCTUnwrap(window.contentView)
+        window.setContentSize(window.minSize)
+
+        func render() throws -> Data {
+            host.layoutSubtreeIfNeeded()
+            XCTAssertFalse(window.isVisible)
+            XCTAssertLessThanOrEqual(host.fittingSize.width, window.minSize.width + 1)
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            if let path = ProcessInfo.processInfo.environment["HSSHOT_RENDER_TEST_DIR"], !path.isEmpty {
+                let root = URL(fileURLWithPath: path, isDirectory: true)
+                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+                try png.write(to: root.appendingPathComponent("editor-" + language.resolved.rawValue + ".png"))
+            }
+            return png
+        }
+
+        let japanese = try render()
+        language.selection = .english
+        XCTAssertNotEqual(try render(), japanese)
+        XCTAssertEqual(document.text, "Text")
+        XCTAssertEqual(document.status, "Text added.")
+        XCTAssertEqual(document.autosaveStatus, "Changes are saved automatically")
+        XCTAssertEqual(EditorTool.redact.title, "Redact")
+        XCTAssertEqual(LF("%@ 個の注釈", 1), "1 annotation")
+        XCTAssertEqual(LF("%@ 個の注釈", 2), "2 annotations")
+        XCTAssertEqual(document.state.annotations.first?.text, "テキスト")
+
+        document.text = "Text"
+        language.selection = .japanese
+        XCTAssertEqual(document.text, "Text", "The user entered this exact value")
+        XCTAssertEqual(document.status, "テキストを追加しました")
+        XCTAssertEqual(document.revision, revision)
+        document.undo()
+        XCTAssertTrue(document.state.annotations.isEmpty)
+    }
+
     func testExportPreservesPhysicalPixelsWithCropAndPadding() throws {
         let result = try XCTUnwrap(EditorRenderer.render(base: fixture(width: 160, height: 120), annotations: [], crop: CGRect(x: 30, y: 20, width: 90, height: 70), padding: 12, background: .navy))
         XCTAssertEqual(result.width, 114)
@@ -138,7 +192,7 @@ final class EditorTests: XCTestCase {
             XCTAssertEqual(document.status, originalStatus)
             try document.saveToLibrary { _ in callbackCount += 1 }
             XCTAssertEqual(callbackCount, 2)
-            XCTAssertTrue(document.status.contains("保存しました"))
+            XCTAssertEqual(document.status, L("編集した画像を新しい項目としてライブラリに保存しました"))
         }
     }
 
@@ -189,7 +243,7 @@ final class EditorTests: XCTestCase {
             editor.insertText("ここを確認", replacementRange: editor.selectedRange())
             editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
             XCTAssertEqual(document.state.annotations.map(\.text), ["ここを確認"])
-            XCTAssertEqual(document.status, "テキストを追加しました")
+            XCTAssertEqual(document.status, L("%@を追加しました", EditorTool.text.title))
             canvas.mouseDown(with: event)
             let cancelled = try XCTUnwrap(window.firstResponder as? NSTextView)
             cancelled.insertText("取り消す文字", replacementRange: cancelled.selectedRange())

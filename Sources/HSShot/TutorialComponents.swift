@@ -20,7 +20,7 @@ struct GuideSky: View {
                             let x = CGFloat((index * 37 + 6) % 100) * size.width / 100
                             let y = CGFloat((index * 61 + 12) % 100) * size.height / 100
                             guard x < size.width * 0.2 || x > size.width * 0.8 || y < 44 || y > size.height - 40 else { continue }
-                            guard x < size.width - 150 || y > 74 else { continue }
+                            guard (x > 125 && x < size.width - 150) || y > 74 else { continue }
                             let phase = t * (0.7 + Double(index % 4) * 0.16) + Double(index)
                             let side = CGFloat(6 + index % 8)
                             let rect = CGRect(x: x + sin(phase) * 8, y: y + cos(phase) * 12, width: side, height: side)
@@ -141,7 +141,8 @@ struct GuideSteps: View {
                     }
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(i + 1)、\(labels[i])" + (done ? "、完了" : ""))
+                .accessibilityLabel(done ? L("%@、%@、完了", String(i + 1), labels[i])
+                                     : L("%@、%@", String(i + 1), labels[i]))
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
         }.padding(.horizontal, -10)

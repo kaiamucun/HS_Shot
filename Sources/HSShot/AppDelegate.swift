@@ -7,7 +7,8 @@ import UserNotifications
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     private(set) var model: AppModel!
     private var mainWindow: NSWindow!
-    private var statusItem: NSStatusItem!
+    private lazy var statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private var menuSubscriptions = Set<AnyCancellable>()
     private var quickPanels: [(panel: NSPanel, preview: QuickAccessPreviewState)] = []
     private var pins: [NSWindow] = []
     private var activityPanel: NSPanel?
@@ -78,7 +79,7 @@ import UserNotifications
         model.openPastePanel = { [weak pastePanel] tab in pastePanel?.show(tab) }
         model.showRecognizedText = { [weak pastePanel] text in
             pastePanel?.show(.editor)
-            pastePanel?.beginText(text, title: "画像の認識結果")
+            pastePanel?.beginText(text, title: L("画像の認識結果"))
         }
         model.didCopy = { [weak pastePanel] in pastePanel?.store.ignoreCurrentChange() }
         model.readImageToImport = { [weak pastePanel] in
@@ -87,6 +88,13 @@ import UserNotifications
         }
         buildMainMenu()
         buildStatusMenu()
+        NotificationCenter.default.publisher(for: AppLanguage.didChange, object: AppLanguage.shared)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.buildMainMenu()
+                self.buildStatusMenu()
+                self.pins.forEach { $0.title = L("ピン留め · Waco") }
+            }.store(in: &subscriptions)
         registerHotKeys()
         // Fixture builds must not initialize the user's clipboard, Keychain
         // collections, cloud synchronization or keyboard observation.
@@ -104,7 +112,10 @@ import UserNotifications
         mainWindow.minSize = NSSize(width: 1020, height: 700)
         mainWindow.backgroundColor = NSColor(ShotTheme.background)
         mainWindow.appearance = NSAppearance(named: .aqua)
-        mainWindow.contentView = NSHostingView(rootView: WorkspaceView(model: model, tutorial: tutorial, paste: pastePanel))
+        let workspace = NSHostingView(rootView: WorkspaceView(model: model, tutorial: tutorial, paste: pastePanel))
+        // A language change must not replace the window's minimum size with the current content's fitting size.
+        workspace.sizingOptions = []
+        mainWindow.contentView = workspace
         mainWindow.isReleasedWhenClosed = false
         mainWindow.delegate = self
         tutorial.$step.map { $0 != nil }.removeDuplicates().sink { [weak self] visible in
@@ -181,16 +192,16 @@ import UserNotifications
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if model.recorder.isRecording || model.recorder.isFinishing {
             let alert = NSAlert()
-            alert.messageText = "録画を保存してから終了してください"
-            alert.informativeText = "メニューバーまたは録画パネルの停止ボタンで、録画を保存できます。"
-            alert.addButton(withTitle: "戻る"); alert.runModal()
+            alert.messageText = L("録画を保存してから終了してください")
+            alert.informativeText = L("メニューバーまたは録画パネルの停止ボタンで、録画を保存できます。")
+            alert.addButton(withTitle: L("戻る")); alert.runModal()
             return .terminateCancel
         }
         do { try EditorWindow.flushAutosaves() }
         catch {
             let alert = NSAlert(error: error)
-            alert.messageText = "編集内容を保存できないため、終了を中止しました"
-            alert.informativeText = "編集内容は開いた画面に残っています。\n\(error.localizedDescription)\n空き容量や保存先を確認してから、もう一度終了してください。"
+            alert.messageText = L("編集内容を保存できないため、終了を中止しました")
+            alert.informativeText = L("編集内容は開いた画面に残っています。\n%@\n空き容量や保存先を確認してから、もう一度終了してください。", error.localizedDescription)
             alert.runModal()
             return .terminateCancel
         }
@@ -231,48 +242,48 @@ import UserNotifications
         let menu = NSMenu()
         let app = NSMenuItem(); menu.addItem(app)
         let appMenu = NSMenu(title: "Waco"); app.submenu = appMenu
-        appMenu.addItem(withTitle: "Wacoについて", action: #selector(about), keyEquivalent: "")
-        appMenu.addItem(withTitle: "設定…", action: #selector(settings), keyEquivalent: ",")
+        appMenu.addItem(withTitle: L("Wacoについて"), action: #selector(about), keyEquivalent: "")
+        appMenu.addItem(withTitle: L("設定…"), action: #selector(settings), keyEquivalent: ",")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Wacoを隠す", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        appMenu.addItem(withTitle: "Wacoを終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        let file = NSMenuItem(); menu.addItem(file); file.submenu = NSMenu(title: "ファイル")
-        file.submenu?.addItem(withTitle: "画像・動画を読み込む…", action: #selector(importFile), keyEquivalent: "o")
-        file.submenu?.addItem(withTitle: "ライブラリを表示", action: #selector(openLibrary), keyEquivalent: "1")
+        appMenu.addItem(withTitle: L("Wacoを隠す"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: L("Wacoを終了"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let file = NSMenuItem(); menu.addItem(file); file.submenu = NSMenu(title: L("ファイル"))
+        file.submenu?.addItem(withTitle: L("画像・動画を読み込む…"), action: #selector(importFile), keyEquivalent: "o")
+        file.submenu?.addItem(withTitle: L("ライブラリを表示"), action: #selector(openLibrary), keyEquivalent: "1")
         if let submenu = file.submenu { addPasteItems(to: submenu) }
-        let edit = NSMenuItem(); menu.addItem(edit); edit.submenu = NSMenu(title: "編集")
-        edit.submenu?.addItem(withTitle: "取り消す", action: Selector(("undo:")), keyEquivalent: "z")
-        let redo = edit.submenu?.addItem(withTitle: "やり直す", action: Selector(("redo:")), keyEquivalent: "z"); redo?.keyEquivalentModifierMask = [.command, .shift]
+        let edit = NSMenuItem(); menu.addItem(edit); edit.submenu = NSMenu(title: L("編集"))
+        edit.submenu?.addItem(withTitle: L("取り消す"), action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = edit.submenu?.addItem(withTitle: L("やり直す"), action: Selector(("redo:")), keyEquivalent: "z"); redo?.keyEquivalentModifierMask = [.command, .shift]
         edit.submenu?.addItem(.separator())
-        edit.submenu?.addItem(withTitle: "カット", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.submenu?.addItem(withTitle: "コピー", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.submenu?.addItem(withTitle: "ペースト", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.submenu?.addItem(withTitle: "すべてを選択", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        let window = NSMenuItem(); menu.addItem(window); let windowMenu = NSMenu(title: "ウィンドウ"); window.submenu = windowMenu
-        windowMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        windowMenu.addItem(withTitle: "閉じる", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        edit.submenu?.addItem(withTitle: L("カット"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.submenu?.addItem(withTitle: L("コピー"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.submenu?.addItem(withTitle: L("ペースト"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.submenu?.addItem(withTitle: L("すべてを選択"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let window = NSMenuItem(); menu.addItem(window); let windowMenu = NSMenu(title: L("ウィンドウ")); window.submenu = windowMenu
+        windowMenu.addItem(withTitle: L("最小化"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: L("閉じる"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         NSApp.windowsMenu = windowMenu
         let help = NSMenuItem()
         menu.addItem(help)
-        let helpMenu = NSMenu(title: "ヘルプ")
+        let helpMenu = NSMenu(title: L("ヘルプ"))
         help.submenu = helpMenu
-        helpMenu.addItem(withTitle: "チュートリアルを開く", action: #selector(showTutorial), keyEquivalent: "").target = self
+        helpMenu.addItem(withTitle: L("チュートリアルを開く"), action: #selector(showTutorial), keyEquivalent: "").target = self
         NSApp.helpMenu = helpMenu
         NSApp.mainMenu = menu
     }
 
     private func buildStatusMenu() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        menuSubscriptions.removeAll()
         let menu = NSMenu()
         menu.addItem(withTitle: "Waco", action: #selector(openLibrary), keyEquivalent: "")
         menu.addItem(.separator())
-        for (title, action) in [("範囲を選択  ⌘⇧2", #selector(captureArea)), ("ウィンドウ  ⌘⇧7", #selector(captureWindow)), ("画面全体  ⌘⇧6", #selector(captureScreen)), ("テキストを認識  ⌘⇧8", #selector(captureText)), ("スクロール結合…", #selector(scrollCapture)), ("録画を開始・停止  ⌘⇧9", #selector(toggleRecording))] {
+        for (title, action) in [(L("範囲を選択  ⌘⇧2"), #selector(captureArea)), (L("ウィンドウ  ⌘⇧7"), #selector(captureWindow)), (L("画面全体  ⌘⇧6"), #selector(captureScreen)), (L("テキストを認識  ⌘⇧8"), #selector(captureText)), (L("スクロール結合…"), #selector(scrollCapture)), (L("録画を開始・停止  ⌘⇧9"), #selector(toggleRecording))] {
             let item = menu.addItem(withTitle: title, action: action, keyEquivalent: ""); item.target = self
         }
         menu.addItem(.separator())
-        let share = menu.addItem(withTitle: "共有用に撮影", action: nil, keyEquivalent: "")
-        let shareMenu = NSMenu(title: "共有用に撮影")
-        for (mode, title) in [(CaptureMode.area, "範囲を選択"), (.window, "ウィンドウ"), (.fullScreen, "画面全体")] {
+        let share = menu.addItem(withTitle: L("共有用に撮影"), action: nil, keyEquivalent: "")
+        let shareMenu = NSMenu(title: L("共有用に撮影"))
+        for (mode, title) in [(CaptureMode.area, L("範囲を選択")), (.window, L("ウィンドウ")), (.fullScreen, L("画面全体"))] {
             let item = shareMenu.addItem(withTitle: title, action: #selector(captureForSharing(_:)), keyEquivalent: "")
             item.representedObject = mode.rawValue
             item.target = self
@@ -280,35 +291,35 @@ import UserNotifications
         share.submenu = shareMenu
         addPasteItems(to: menu)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "ライブラリを表示", action: #selector(openLibrary), keyEquivalent: "")
-        menu.addItem(withTitle: "設定…", action: #selector(settings), keyEquivalent: "")
+        menu.addItem(withTitle: L("ライブラリを表示"), action: #selector(openLibrary), keyEquivalent: "")
+        menu.addItem(withTitle: L("設定…"), action: #selector(settings), keyEquivalent: "")
         menu.addItem(.separator())
-        let checkUpdate = menu.addItem(withTitle: "アップデートを確認…", action: #selector(checkForUpdates), keyEquivalent: "")
+        let checkUpdate = menu.addItem(withTitle: L("アップデートを確認…"), action: #selector(checkForUpdates), keyEquivalent: "")
         checkUpdate.target = self
-        let installUpdate = menu.addItem(withTitle: "アップデート…", action: #selector(installUpdateFromMenu), keyEquivalent: "")
+        let installUpdate = menu.addItem(withTitle: L("アップデート…"), action: #selector(installUpdateFromMenu), keyEquivalent: "")
         installUpdate.target = self
         Publishers.CombineLatest3(model.updates.$availableVersion, model.updates.$isChecking, model.updates.$isDownloading)
             .sink { [weak self] version, checking, downloading in
                 guard let self else { return }
-                checkUpdate.title = checking ? "アップデートを確認中…" : "アップデートを確認…"
+                checkUpdate.title = checking ? L("アップデートを確認中…") : L("アップデートを確認…")
                 installUpdate.isHidden = version == nil
                 if let version {
-                    installUpdate.title = downloading ? "ダウンロード中…" : "Wacoを終了して \(version) にアップデート…"
+                    installUpdate.title = downloading ? L("ダウンロード中…") : L("Wacoを終了して %@ にアップデート…", version)
                 }
-                let description = version.map { "Waco · バージョン \($0) にアップデートできます" } ?? "Waco"
+                let description = version.map { L("Waco · バージョン %@ にアップデートできます", $0) } ?? "Waco"
                 self.statusItem.button?.image = WacoIcon.image(side: 18, hasUpdate: version != nil)
                 self.statusItem.button?.setAccessibilityLabel(description)
                 self.statusItem.button?.toolTip = description
-            }.store(in: &subscriptions)
+            }.store(in: &menuSubscriptions)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: L("終了"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
     }
 
     private func addPasteItems(to menu: NSMenu) {
         menu.addItem(.separator())
-        for (title, action) in [("コピー履歴", #selector(openHistory)), ("スニペット", #selector(openSnippets)),
-                                ("編集を再開", #selector(resumeEdit)), ("スポイト", #selector(sampleColor))] {
+        for (title, action) in [(L("コピー履歴"), #selector(openHistory)), (L("スニペット"), #selector(openSnippets)),
+                                (L("編集を再開"), #selector(resumeEdit)), (L("スポイト"), #selector(sampleColor))] {
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
         }
     }
@@ -427,7 +438,7 @@ import UserNotifications
         tutorial.captureConflicts = Set(unavailable)
         if !unavailable.isEmpty {
             let labels = unavailable.map { "⌘⇧" + $0 }.joined(separator: ", ")
-            model.notify("ショートカット競合: \(labels)。メニューバーから操作できます。")
+            model.notify(L("ショートカット競合: %@。メニューバーから操作できます。", labels))
         }
     }
     private func handleHotKey(_ id: UInt32) {
@@ -508,7 +519,7 @@ import UserNotifications
         let width: CGFloat = min(560, max(220, size.width))
         let height = max(160, min(600, width * size.height / max(size.width, 1)))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height + 38), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        window.title = "ピン留め · Waco"
+        window.title = L("ピン留め · Waco")
         window.appearance = NSAppearance(named: .aqua)
         window.level = .floating; window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.isReleasedWhenClosed = false; window.delegate = self
@@ -538,7 +549,7 @@ import UserNotifications
         tutorial.replay()
     }
     @objc private func about() {
-        NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "Waco", .credits: NSAttributedString(string: "コピー履歴・定型文・画面の撮影と編集を、ひとつのホームで。")])
+        NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "Waco", .credits: NSAttributedString(string: L("コピー履歴・定型文・画面の撮影と編集を、ひとつのホームで。"))])
     }
 }
 
@@ -564,36 +575,36 @@ private struct QuickAccessView: View {
                     .overlay { if hovering { Color.gray.opacity(0.28).allowsHitTesting(false) } }
                     .contentShape(Rectangle())
             }.buttonStyle(.plain)
-                .accessibilityLabel("キャプチャを編集")
-                .help("クリックして注釈エディタを開く")
+                .accessibilityLabel(L("キャプチャを編集"))
+                .help(L("クリックして注釈エディタを開く"))
                 .onDrag { NSItemProvider(contentsOf: model.library.url(for: item)) ?? NSItemProvider() }
             if hovering {
                 VStack(spacing: 8) {
-                    pillButton("コピー") { model.copy(item) }
-                    pillButton("保存", action: save)
+                    pillButton(L("コピー")) { model.copy(item) }
+                    pillButton(L("保存"), action: save)
                 }
             }
         }.frame(width: size.width, height: size.height)
             .foregroundStyle(ShotTheme.text)
             .overlay(alignment: .topLeading) {
-                if hovering { cornerButton("プレビューを閉じる", "xmark", action: close).padding(6) }
+                if hovering { cornerButton(L("プレビューを閉じる"), "xmark", action: close).padding(6) }
             }
             .overlay(alignment: .topTrailing) {
-                if hovering { cornerButton("ピン留め", "pin.fill") { model.pin(item) }.padding(6) }
+                if hovering { cornerButton(L("ピン留め"), "pin.fill") { model.pin(item) }.padding(6) }
             }
             .overlay(alignment: .bottomLeading) {
-                if hovering { cornerButton("編集", "pencil.tip", action: edit).padding(6) }
+                if hovering { cornerButton(L("編集"), "pencil.tip", action: edit).padding(6) }
             }
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.9), lineWidth: 1))
             .onHover { hovering = $0 }
             .contextMenu {
-                Button("編集", systemImage: "pencil.tip", action: edit)
-                Button("コピー", systemImage: "doc.on.doc") { model.copy(item) }
-                Button("保存", systemImage: "square.and.arrow.down", action: save)
-                Button("ピン留め", systemImage: "pin") { model.pin(item) }
+                Button(L("編集"), systemImage: "pencil.tip", action: edit)
+                Button(L("コピー"), systemImage: "doc.on.doc") { model.copy(item) }
+                Button(L("保存"), systemImage: "square.and.arrow.down", action: save)
+                Button(L("ピン留め"), systemImage: "pin") { model.pin(item) }
                 Divider()
-                Button("プレビューを閉じる", systemImage: "xmark", action: close)
+                Button(L("プレビューを閉じる"), systemImage: "xmark", action: close)
             }
             .preferredColorScheme(.light)
     }
@@ -625,12 +636,12 @@ private struct RecordingPanelView: View {
         HStack(spacing: 14) {
             Circle().fill(.red).frame(width: 9, height: 9)
             VStack(alignment: .leading, spacing: 4) {
-                Text(model.recorder.isFinishing ? "録画を保存中…" : "画面を録画中").font(.system(size: 11, weight: .semibold))
+                Text(model.recorder.isFinishing ? L("録画を保存中…") : L("画面を録画中")).font(.system(size: 11, weight: .semibold))
                 Text(String(format: "%02d:%02d", Int(model.recorder.elapsed) / 60, Int(model.recorder.elapsed) % 60)).font(.system(size: 14, weight: .medium, design: .monospaced)).foregroundStyle(ShotTheme.muted)
             }
             Spacer()
             Button { model.stopRecording() } label: { Image(systemName: "stop.fill").foregroundStyle(.white).frame(width: 36, height: 36).background(.red, in: RoundedRectangle(cornerRadius: 8)) }
-                .buttonStyle(.plain).disabled(model.recorder.isFinishing).help("録画を停止して保存")
+                .buttonStyle(.plain).disabled(model.recorder.isFinishing).help(L("録画を停止して保存"))
         }.padding(17).foregroundStyle(ShotTheme.text).background(ShotTheme.panel, in: RoundedRectangle(cornerRadius: 13)).preferredColorScheme(.light)
     }
 }
@@ -639,14 +650,14 @@ private struct ScrollPanelView: View {
     @ObservedObject var model: AppModel
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack { Label("スクロール結合", systemImage: "rectangle.expand.vertical").font(.system(size: 13, weight: .semibold)); Spacer(); Text("\(model.scrollingFrames.count)枚").font(.system(size: 11, design: .monospaced)).foregroundStyle(ShotTheme.accent) }
-            Text(model.scrollingFrames.isEmpty ? "最初に、スクロールする部分をドラッグして選びます。" : "前の画面が1/3ほど残るように下へスクロールし、「同じ範囲を追加」を押してください。")
+            HStack { Label(L("スクロール結合"), systemImage: "rectangle.expand.vertical").font(.system(size: 13, weight: .semibold)); Spacer(); Text(LF("%@枚", model.scrollingFrames.count)).font(.system(size: 11, design: .monospaced)).foregroundStyle(ShotTheme.accent) }
+            Text(model.scrollingFrames.isEmpty ? L("最初に、スクロールする部分をドラッグして選びます。") : L("前の画面が1/3ほど残るように下へスクロールし、「同じ範囲を追加」を押してください。"))
                 .font(.system(size: 11)).lineSpacing(3).foregroundStyle(ShotTheme.muted)
             if let seam = model.scrollingSeam {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("直近の継ぎ目 · 重なり \(seam.overlap) px").font(.caption).foregroundStyle(ShotTheme.muted)
+                    Text(L("直近の継ぎ目 · 重なり %@ px", String(seam.overlap))).font(.caption).foregroundStyle(ShotTheme.muted)
                     Image(nsImage: seam.preview).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 68)
-                        .accessibilityLabel("上下の画像を結合した継ぎ目のプレビュー")
+                        .accessibilityLabel(L("上下の画像を結合した継ぎ目のプレビュー"))
                 }
             }
             if let error = model.scrollingError {
@@ -656,17 +667,17 @@ private struct ScrollPanelView: View {
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     }.frame(maxHeight: 94)
                     Button { model.scrollingError = nil } label: { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.plain).foregroundStyle(ShotTheme.muted).help("エラーを閉じる")
+                        .buttonStyle(.plain).foregroundStyle(ShotTheme.muted).help(L("エラーを閉じる"))
                 }
             }
             HStack {
-                Button("キャンセル") { model.cancelScrolling() }.buttonStyle(.plain).foregroundStyle(ShotTheme.muted).disabled(model.isBusy)
+                Button(L("キャンセル")) { model.cancelScrolling() }.buttonStyle(.plain).foregroundStyle(ShotTheme.muted).disabled(model.isBusy)
                 Spacer()
                 if !model.scrollingFrames.isEmpty {
-                    Button("直前を撮り直す") { model.addScrollFrame(replacingLast: true) }.disabled(model.isBusy)
+                    Button(L("直前を撮り直す")) { model.addScrollFrame(replacingLast: true) }.disabled(model.isBusy)
                 }
-                Button(model.scrollingFrames.isEmpty ? "範囲を選ぶ" : "同じ範囲を追加") { model.addScrollFrame() }.disabled(model.isBusy)
-                Button("結合して編集") { model.finishScrolling() }.tint(ShotTheme.accent).disabled(model.scrollingFrames.isEmpty || model.isBusy)
+                Button(model.scrollingFrames.isEmpty ? L("範囲を選ぶ") : L("同じ範囲を追加")) { model.addScrollFrame() }.disabled(model.isBusy)
+                Button(L("結合して編集")) { model.finishScrolling() }.tint(ShotTheme.accent).disabled(model.scrollingFrames.isEmpty || model.isBusy)
             }.font(.system(size: 11))
             if model.isBusy { ProgressView().controlSize(.small) }
         }.padding(18).foregroundStyle(ShotTheme.text).background(ShotTheme.panel, in: RoundedRectangle(cornerRadius: 13)).preferredColorScheme(.light)
@@ -680,7 +691,7 @@ private struct PinnedImageView: View {
     var body: some View {
         VStack(spacing: 0) {
             Image(nsImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
-            HStack { Image(systemName: "circle.lefthalf.filled"); Slider(value: $opacity, in: 0.2...1).onChange(of: opacity) { _, value in opacityChanged(value) }; Button("コピー") { NSPasteboard.general.clearContents(); NSPasteboard.general.writeObjects([image]) } }.font(.system(size: 10)).padding(9)
+            HStack { Image(systemName: "circle.lefthalf.filled"); Slider(value: $opacity, in: 0.2...1).onChange(of: opacity) { _, value in opacityChanged(value) }; Button(L("コピー")) { NSPasteboard.general.clearContents(); NSPasteboard.general.writeObjects([image]) } }.font(.system(size: 10)).padding(9)
         }.foregroundStyle(ShotTheme.text).background(ShotTheme.background).preferredColorScheme(.light)
     }
 }

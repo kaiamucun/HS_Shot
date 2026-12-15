@@ -7,10 +7,10 @@ enum PasteAction: UInt32, CaseIterable {
 
     var title: String {
         switch self {
-        case .history: return "コピー履歴"
-        case .resume: return "編集を再開"
-        case .sampler: return "スポイト"
-        case .commands: return "履歴の操作メニュー"
+        case .history: return L("コピー履歴")
+        case .resume: return L("編集を再開")
+        case .sampler: return L("スポイト")
+        case .commands: return L("履歴の操作メニュー")
         }
     }
 
@@ -41,7 +41,7 @@ enum PasteAction: UInt32, CaseIterable {
         }
         let primary: (String, Int) = self == .commands ? ("⌘", cmdKey) :
             self == .sampler ? ("⌃⌘", controlKey | cmdKey) : ("⌘⇧", cmdKey | shiftKey)
-        return [Binding(name: "オフ", code: 0, modifiers: 0),
+        return [Binding(name: L("オフ"), code: 0, modifiers: 0),
                 Binding(name: primary.0 + key.0, code: key.1, modifiers: primary.1),
                 Binding(name: "⌥⌘" + key.0, code: key.1, modifiers: optionKey | cmdKey),
                 Binding(name: "⌃⌥⌘" + key.0, code: key.1, modifiers: controlKey | optionKey | cmdKey)]

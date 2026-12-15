@@ -109,7 +109,7 @@ final class TutorialSessionTests: XCTestCase {
         session.history.paste()
         XCTAssertEqual(session.history.reply, session.history.items[1].text)
         session.next()
-        session.recipient = "田中"
+        session.recipient = .tanaka
         session.captureSelection = TutorialRegion.example
         session.editTool = .redact
         session.back()
@@ -126,6 +126,36 @@ final class TutorialSessionTests: XCTestCase {
         session.history.paste()
         session.replay()
         XCTAssertNil(session.history.reply)
+    }
+
+    func testSwitchingLanguageKeepsPracticeSelectionsAndRefreshesExamples() throws {
+        let language = AppLanguage.shared
+        let previous = language.selection
+        defer { language.selection = previous }
+        language.selection = .japanese
+        let session = launch(try preferences().defaults)
+        session.go(to: .clipboard)
+        let clips = session.history.items
+        session.chooseHistory(clips[1].id, multiple: true)
+        session.chooseHistory(clips[0].id, multiple: true)
+        session.pasteExample()
+        XCTAssertEqual(session.history.reply, "明日は15時に集合です。\nお疲れさまです！")
+        session.go(to: .snippet)
+        session.recipient = .tanaka
+        let example = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 14)))
+        XCTAssertEqual(try session.recipient?.invitation(at: example), "田中さん、3月14日の撮影会のご案内です。")
+        XCTAssertEqual(TutorialShortcut.all.first?.title, "範囲を選択")
+
+        language.selection = .english
+        XCTAssertEqual(session.step, .snippet)
+        XCTAssertEqual(session.history.items.map(\.id), clips.map(\.id))
+        XCTAssertEqual(session.history.reply, "Let’s meet tomorrow at 3 PM.\nHi everyone!")
+        XCTAssertEqual(try session.recipient?.invitation(at: example), "Hi Alex, join us for a photo session on 3/14!")
+        XCTAssertEqual(TutorialShortcut.all.first?.title, "Select Area")
+
+        language.selection = .japanese
+        XCTAssertEqual(session.history.items, clips)
+        XCTAssertEqual(session.history.reply, clips[1].text + "\n" + clips[0].text)
     }
 
     func testSamplePasteUsesSelectedOrderAndCanBeRetried() {

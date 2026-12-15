@@ -5,11 +5,11 @@ enum ClipKind: String, CaseIterable, Codable {
 
     var title: String {
         switch self {
-        case .text: return "テキスト"
+        case .text: return L("テキスト")
         case .url: return "URL"
-        case .color: return "色"
-        case .image: return "画像"
-        case .files: return "ファイル"
+        case .color: return L("色")
+        case .image: return L("画像")
+        case .files: return L("ファイル")
         }
     }
 }
@@ -60,7 +60,7 @@ struct ClipItem: Identifiable, Codable, Equatable {
 
     var title: String {
         if kind == .files, let name = files.first?.lastPathComponent {
-            return files.count > 1 ? "\(name) ほか\(files.count - 1)件" : name
+            return files.count > 1 ? L("%@ ほか%@件", name, String(files.count - 1)) : name
         }
         let preview = (kind == .image ? ocr : text).prefix(96).split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return preview.isEmpty ? kind.title : preview

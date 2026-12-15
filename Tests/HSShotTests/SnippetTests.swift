@@ -70,7 +70,7 @@ final class SnippetTests: XCTestCase {
         try book.save(Snippet(kind: .text, title: "返信", body: "A test", folder: "営業"))
         try book.save(Snippet(kind: .prompt, title: "要約", body: "{{clipboard}}"))
         XCTAssertEqual(book.filtered(query: "TEST", folder: "営業").map(\.title), ["返信"])
-        XCTAssertEqual(book.filtered(query: "プロンプト", folder: nil).map(\.title), ["要約"])
+        XCTAssertEqual(book.filtered(query: AppLanguage.shared.isEnglish ? "Prompt" : "プロンプト", folder: nil).map(\.title), ["要約"])
         try book.changeFolder("営業", to: "連絡")
         XCTAssertEqual(book.folders, ["連絡"])
         XCTAssertThrowsError(try book.changeFolder(nil, to: "連絡"))

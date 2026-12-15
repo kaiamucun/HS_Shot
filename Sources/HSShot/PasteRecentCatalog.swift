@@ -64,9 +64,9 @@ enum RecentFileError: LocalizedError {
     case folder, privateFolder, stale
     var errorDescription: String? {
         switch self {
-        case .folder: return "読み取れるフォルダを選んでください。"
-        case .privateFolder: return "撮影原本や下書きの保護のため、Wacoの保存先は登録できません。"
-        case .stale: return "ファイルまたは登録フォルダが変わりました。更新して選び直してください。"
+        case .folder: return L("読み取れるフォルダを選んでください。")
+        case .privateFolder: return L("撮影原本や下書きの保護のため、Wacoの保存先は登録できません。")
+        case .stale: return L("ファイルまたは登録フォルダが変わりました。更新して選び直してください。")
         }
     }
 }

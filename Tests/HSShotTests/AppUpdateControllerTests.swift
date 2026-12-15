@@ -68,7 +68,7 @@ final class AppUpdateControllerTests: XCTestCase {
         try await waitUntil("startup check completes") { !model.isChecking }
         XCTAssertEqual(requests, [current])
         XCTAssertNil(model.availableVersion)
-        XCTAssertTrue(model.message?.contains("最新版") == true)
+        XCTAssertTrue(model.message?.contains(AppLanguage.shared.isEnglish ? "up to date" : "最新版") == true)
 
         model.checkIfDue(now: Date().addingTimeInterval(6 * 3_600 - 60))
         XCTAssertFalse(model.isChecking)
@@ -116,7 +116,7 @@ final class AppUpdateControllerTests: XCTestCase {
         gate?.resume(returning: first)
         try await waitUntil("manual check completes") { !model.isChecking && calls == 2 }
         XCTAssertNil(model.availableVersion)
-        XCTAssertTrue(model.message?.contains("最新版") == true)
+        XCTAssertTrue(model.message?.contains(AppLanguage.shared.isEnglish ? "up to date" : "最新版") == true)
     }
 
     func testCheckFailureCanBeRetriedAndShowsAvailableReleaseWithoutSystemNotifications() async throws {
@@ -129,7 +129,7 @@ final class AppUpdateControllerTests: XCTestCase {
         }
         model.checkManually()
         try await waitUntil("check failed") { !model.isChecking }
-        XCTAssertTrue(model.message?.contains("確認できませんでした") == true)
+        XCTAssertTrue(model.message?.contains(AppLanguage.shared.isEnglish ? "Couldn’t check for updates" : "確認できませんでした") == true)
         XCTAssertNil(model.availableVersion)
         model.checkManually()
         try await waitUntil("retry succeeded") { !model.isChecking }
@@ -176,7 +176,7 @@ final class AppUpdateControllerTests: XCTestCase {
         let model = controller(defaults, find: { _ in nil }, permission: { false })
         model.setNotificationsEnabled(true)
         try await waitUntil("permission denial is reflected") { !model.notificationsEnabled }
-        XCTAssertTrue(model.message?.contains("システム設定") == true)
+        XCTAssertTrue(model.message?.contains(AppLanguage.shared.isEnglish ? "System Settings" : "システム設定") == true)
         XCTAssertFalse(controller(defaults, find: { _ in nil }).notificationsEnabled)
     }
 
@@ -236,7 +236,7 @@ final class AppUpdateControllerTests: XCTestCase {
         try await waitUntil("offer arrives") { !model.isChecking }
         model.installAvailableUpdate()
         XCTAssertFalse(model.isDownloading)
-        XCTAssertTrue(model.message?.contains("撮影") == true)
+        XCTAssertTrue(model.message?.contains(AppLanguage.shared.isEnglish ? "capture" : "撮影") == true)
         XCTAssertTrue(downloads.isEmpty)
         blocked = false
         model.installAvailableUpdate()
@@ -254,12 +254,12 @@ final class AppUpdateControllerTests: XCTestCase {
         model.installAvailableUpdate()
         try await waitUntil("failed installer handoff finishes") { !model.isDownloading }
         XCTAssertEqual(handoffs, [package])
-        XCTAssertTrue(model.message?.contains("インストーラを開けませんでした") == true)
+        XCTAssertTrue(model.message?.contains(AppLanguage.shared.isEnglish ? "Couldn’t open the macOS installer" : "インストーラを開けませんでした") == true)
         installerFails = false
         model.installAvailableUpdate()
         try await waitUntil("installer receives retry") { !model.isDownloading }
         XCTAssertEqual(handoffs, [package, package])
         XCTAssertEqual(downloads, [next.version, next.version, next.version])
-        XCTAssertTrue(model.message?.contains("インストーラの案内") == true)
+        XCTAssertTrue(model.message?.contains(AppLanguage.shared.isEnglish ? "installer instructions" : "インストーラの案内") == true)
     }
 }

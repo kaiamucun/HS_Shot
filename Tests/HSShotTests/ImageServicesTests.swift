@@ -80,7 +80,7 @@ final class ImageServicesTests: XCTestCase {
         let second = NSImage(cgImage: try pattern(width: 82, height: 120), size: NSSize(width: 80, height: 120))
 
         XCTAssertThrowsError(try ImageServices.stitch([first, second])) { error in
-            XCTAssertTrue(error.localizedDescription.contains("幅"))
+            XCTAssertTrue(error.localizedDescription.contains(AppLanguage.shared.isEnglish ? "width" : "幅"))
         }
     }
 
@@ -90,7 +90,7 @@ final class ImageServicesTests: XCTestCase {
         let second = try frame(page, y: 280, height: 120)
 
         XCTAssertThrowsError(try ImageServices.stitch([first, second])) { error in
-            XCTAssertTrue(error.localizedDescription.contains("重なり"))
+            XCTAssertTrue(error.localizedDescription.contains(AppLanguage.shared.isEnglish ? "overlap" : "重なり"))
         }
     }
 
@@ -107,7 +107,7 @@ final class ImageServicesTests: XCTestCase {
         let first = NSImage(cgImage: try image(width: 96, height: 120, bytes: firstBytes), size: .zero)
         let second = NSImage(cgImage: try image(width: 96, height: 120, bytes: secondBytes), size: .zero)
         XCTAssertThrowsError(try ImageServices.stitch([first, second])) { error in
-            XCTAssertTrue(error.localizedDescription.contains("重なり"))
+            XCTAssertTrue(error.localizedDescription.contains(AppLanguage.shared.isEnglish ? "overlap" : "重なり"))
         }
     }
 
@@ -137,7 +137,7 @@ final class ImageServicesTests: XCTestCase {
     func testOversizedPixelDimensionsAreRejected() throws {
         let wide = NSImage(cgImage: try pattern(width: 32_769, height: 2), size: .zero)
         XCTAssertThrowsError(try ImageServices.stitch([wide])) { error in
-            XCTAssertTrue(error.localizedDescription.contains("大き"))
+            XCTAssertTrue(error.localizedDescription.contains(AppLanguage.shared.isEnglish ? "large" : "大き"))
         }
     }
 
@@ -146,7 +146,7 @@ final class ImageServicesTests: XCTestCase {
         let first = try frame(page, y: 0, height: 17_000)
         let second = try frame(page, y: 16_000, height: 17_000)
         XCTAssertThrowsError(try ImageServices.stitch([first, second])) { error in
-            XCTAssertTrue(error.localizedDescription.contains("大き"))
+            XCTAssertTrue(error.localizedDescription.contains(AppLanguage.shared.isEnglish ? "large" : "大き"))
         }
     }
 

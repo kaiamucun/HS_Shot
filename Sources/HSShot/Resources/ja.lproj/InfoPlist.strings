@@ -1,0 +1,3 @@
+"NSScreenCaptureUsageDescription" = "選択した画面のスクリーンショットと画面録画を作成します。";
+"NSMicrophoneUsageDescription" = "画面録画にマイク音声を追加する場合に使用します。";
+"NSAppleEventsUsageDescription" = "ユーザーが選択した撮影操作に使用します。";

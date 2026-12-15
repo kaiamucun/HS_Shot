@@ -6,19 +6,19 @@ enum SnippetError: LocalizedError {
     case staleClipboard, staleTemplate, missingFolder, invalidFile(String), syncSettingsChanged
     var errorDescription: String? {
         switch self {
-        case .invalid: return "名前・本文・画像、またはスニペットの形式を確認してください。"
-        case .invalidImage: return "画像を読み込めません。静止画は16 MB・2,500万画素までです。"
-        case .unavailable: return "スニペットを開けませんでした。既存のデータは変更していません。"
-        case .noText: return "直前のコピーから利用できるテキストがありません。"
-        case .tooLarge: return "容量の上限を超えました。本文・画像・項目数を減らしてください。"
-        case .conflict: return "同期データに競合があります。ファイルを確認してください。"
-        case .downloading: return "iCloudからのダウンロード後にもう一度同期します。"
-        case .duplicateFolder: return "同じ名前のフォルダがあります。別の名前を指定してください。"
-        case .staleClipboard: return "確認中にコピー内容が変わりました。「戻る」からもう一度確認してください。"
-        case .staleTemplate: return "スニペットが変更または削除されました。一度閉じて選び直してください。"
-        case .missingFolder: return "同期先が見つからないか、別のフォルダに変わっています。「管理」から同期先を選び直してください。"
-        case let .invalidFile(name): return "「\(name)」を開けません。WacoのJSONファイルか確認してください。"
-        case .syncSettingsChanged: return "別の画面で同期設定が変わりました。保存先を確認してからやり直してください。"
+        case .invalid: return L("名前・本文・画像、またはスニペットの形式を確認してください。")
+        case .invalidImage: return L("画像を読み込めません。静止画は16 MB・2,500万画素までです。")
+        case .unavailable: return L("スニペットを開けませんでした。既存のデータは変更していません。")
+        case .noText: return L("直前のコピーから利用できるテキストがありません。")
+        case .tooLarge: return L("容量の上限を超えました。本文・画像・項目数を減らしてください。")
+        case .conflict: return L("同期データに競合があります。ファイルを確認してください。")
+        case .downloading: return L("iCloudからのダウンロード後にもう一度同期します。")
+        case .duplicateFolder: return L("同じ名前のフォルダがあります。別の名前を指定してください。")
+        case .staleClipboard: return L("確認中にコピー内容が変わりました。「戻る」からもう一度確認してください。")
+        case .staleTemplate: return L("スニペットが変更または削除されました。一度閉じて選び直してください。")
+        case .missingFolder: return L("同期先が見つからないか、別のフォルダに変わっています。「管理」から同期先を選び直してください。")
+        case let .invalidFile(name): return L("「%@」を開けません。WacoのJSONファイルか確認してください。", name)
+        case .syncSettingsChanged: return L("別の画面で同期設定が変わりました。保存先を確認してからやり直してください。")
         }
     }
 }
@@ -29,10 +29,10 @@ struct Snippet: Identifiable, Codable, Equatable {
 
         var label: String {
             switch self {
-            case .text: return "定型文"
-            case .prompt: return "プロンプト"
-            case .image: return "画像"
-            case .folder: return "フォルダ"
+            case .text: return L("定型文")
+            case .prompt: return L("プロンプト")
+            case .image: return L("画像")
+            case .folder: return L("フォルダ")
             }
         }
 

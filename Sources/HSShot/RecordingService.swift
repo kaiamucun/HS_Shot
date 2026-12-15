@@ -12,11 +12,11 @@ enum RecordingError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .busy: return "録画の開始または保存処理が進行中です。完了までお待ちください。"
+        case .busy: return L("録画の開始または保存処理が進行中です。完了までお待ちください。")
         case .permissionDenied: return CaptureError.permissionDenied.errorDescription
-        case .noDisplay: return "録画できるディスプレイが見つかりませんでした。"
-        case .noVideoFrames: return "映像を取得できなかったため、録画ファイルは保存されませんでした。画面収録の許可を確認し、もう一度お試しください。"
-        case .failed(let detail): return "録画を完了できませんでした。\(detail)"
+        case .noDisplay: return L("録画できるディスプレイが見つかりませんでした。")
+        case .noVideoFrames: return L("映像を取得できなかったため、録画ファイルは保存されませんでした。画面収録の許可を確認し、もう一度お試しください。")
+        case .failed(let detail): return L("録画を完了できませんでした。%@", detail)
         }
     }
 }
@@ -197,7 +197,7 @@ final class RecordingWriter: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
             ]
         ])
         video.expectsMediaDataInRealTime = true
-        guard assetWriter.canAdd(video) else { throw RecordingError.failed("映像エンコーダを初期化できませんでした。") }
+        guard assetWriter.canAdd(video) else { throw RecordingError.failed(L("映像エンコーダを初期化できませんでした。")) }
         assetWriter.add(video)
         if includeAudio {
             let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
@@ -207,7 +207,7 @@ final class RecordingWriter: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
                 AVEncoderBitRateKey: 192_000
             ])
             input.expectsMediaDataInRealTime = true
-            guard assetWriter.canAdd(input) else { throw RecordingError.failed("システム音声エンコーダを初期化できませんでした。") }
+            guard assetWriter.canAdd(input) else { throw RecordingError.failed(L("システム音声エンコーダを初期化できませんでした。")) }
             assetWriter.add(input)
             audio = input
         } else { audio = nil }
@@ -306,7 +306,7 @@ final class RecordingWriter: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
             guard video.isReadyForMoreMediaData else {
                 guard attempts < 100 else {
                     removeUnfinishedFile()
-                    continuation.resume(throwing: RecordingError.failed("映像の書き込みが応答しませんでした。"))
+                    continuation.resume(throwing: RecordingError.failed(L("映像の書き込みが応答しませんでした。")))
                     return
                 }
                 queue.asyncAfter(deadline: .now() + 0.02) {
@@ -360,7 +360,7 @@ final class RecordingWriter: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
     }
 
     private func writerError() -> Error {
-        RecordingError.failed(assetWriter.error?.localizedDescription ?? "映像データを書き込めませんでした。空き容量を確認してください。")
+        RecordingError.failed(assetWriter.error?.localizedDescription ?? L("映像データを書き込めませんでした。空き容量を確認してください。"))
     }
 
     private func removeUnfinishedFile() {

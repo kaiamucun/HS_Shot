@@ -1,17 +1,17 @@
-# Waco v1.5.4をインストールする
+# Waco v1.5.5をインストールする
 
 macOS 14以降のApple SiliconとIntelに対応します。更新前に録画を止め、Wacoを⌘Qで終了してください。アプリ本体だけを置き換えます。撮影ライブラリや下書きの保存場所は変わりません。
 
 ## DMGで入れる
 
-1. [配布ページ](https://waco.surge.sh/)で「Mac版をダウンロード（DMG）」を押します。ローカルビルドでは `dist/Waco-1.5.4.html` から入手できます。手元に `Waco-1.5.4.dmg` があれば、そのまま開けます。
+1. [配布ページ](https://waco.surge.sh/)で「Mac版をダウンロード（DMG）」を押します。ローカルビルドでは `dist/Waco-1.5.5.html` から入手できます。手元に `Waco-1.5.5.dmg` があれば、そのまま開けます。
 2. ディスクイメージ内の **Waco** を **Applications** へドラッグします。更新時は、Finderで置き換えるアプリ名と保存先を確認します。
 3. ディスクイメージを取り出し、「アプリケーション」からWacoを起動します。
 
 アプリはローカル署名です。Developer ID署名やAppleの公証は受けていません。入手元とファイルを確認してください。照合用の `.dmg.sha256` をDMGと同じフォルダに置くと、そのフォルダで次のコマンドを使えます。
 
 ```sh
-shasum -a 256 -c Waco-1.5.4.dmg.sha256
+shasum -a 256 -c Waco-1.5.5.dmg.sha256
 ```
 
 ## HS Shotから更新する
@@ -41,12 +41,16 @@ DMGを開いたまま、ドラッグの代わりに次のコマンドを実行�
 | オプション | 対象 |
 | --- | --- |
 | `--app "/絶対パス/Waco.app"` | 指定したローカルのアプリ |
-| `--zip "/絶対パス/Waco-1.5.4.zip"` | 同じ場所に `.zip.sha256` があるZIP |
+| `--zip "/絶対パス/Waco-1.5.5.zip"` | 同じ場所に `.zip.sha256` があるZIP |
 | `--version X.Y.Z` | GitHub Releasesに該当版のZIPと照合ファイルが公開されている場合のみ |
 
 `--version` の配布ファイルはリリース単位です。未公開のビルドには `--local` や `--zip` を使います。コマンドはコード署名、アプリIDとバージョンを確認します。ZIPでは展開前にSHA-256とファイル名も確認します。インストール時にsudoの実行や権限設定の変更は行いません。
 
 ## 初回の使い方
+
+**表示言語 / Language**　初回ガイドでは左上、ホームでは右上の地球儀から「日本語」「English」「Macの設定に合わせる」を選択できます。「設定」→「表示言語」からも変更できます。変更はすぐに反映され、次回の起動後も有効です。macOSのシステムダイアログはMac側の言語設定に従います。
+
+Click the globe at the top left of the tutorial or the top right of Home to select **English**, **日本語** or **Match macOS**. You can also choose **Settings → Language**. Waco remembers your choice.
 
 初めて起動すると「はじめてガイド」が開きます。更新前から撮影ライブラリがある場合や、一度完了・スキップした場合は、ホームの「使い方を見る」から開けます。「設定」または「ヘルプ」の「チュートリアルを開く」からも見直せます。
 

@@ -5,6 +5,8 @@ enum PasteTab: String, CaseIterable {
     case history = "コピー履歴", snippets = "スニペット", recent = "最近のファイル"
     case editor = "テキスト編集", tools = "画像と色", settings = "設定"
 
+    var title: String { L(rawValue) }
+
     var availableInTemporaryMode: Bool { self != .snippets && self != .recent }
 
     var icon: String {
@@ -57,7 +59,7 @@ enum PasteEntry: Identifiable {
     }
 
     var label: String {
-        if case .capture = self { return "撮影" }
+        if case .capture = self { return L("撮影") }
         return kind.title
     }
 
@@ -191,6 +193,9 @@ struct PasteSelection: Equatable {
 
 enum PasteSeparator: String, CaseIterable {
     case line = "改行", space = "スペース", blank = "空行", none = "なし", custom = "指定"
+
+    var title: String { L(rawValue) }
+
     func value(_ custom: String) -> String {
         switch self {
         case .line: return "\n"
@@ -206,11 +211,11 @@ enum PasteFailure: LocalizedError {
     case mixed, empty, invalid, failed, tooLarge
     var errorDescription: String? {
         switch self {
-        case .mixed: return "文字と画像とファイルは別々に選んでください。"
-        case .empty: return "コピーする内容がありません。"
-        case .invalid: return "選んだ項目を読み込めません。選択し直してください。"
-        case .failed: return "コピーできませんでした。もう一度お試しください。"
-        case .tooLarge: return "合計128 MB以内、100件以内で選択してください。"
+        case .mixed: return L("文字と画像とファイルは別々に選んでください。")
+        case .empty: return L("コピーする内容がありません。")
+        case .invalid: return L("選んだ項目を読み込めません。選択し直してください。")
+        case .failed: return L("コピーできませんでした。もう一度お試しください。")
+        case .tooLarge: return L("合計128 MB以内、100件以内で選択してください。")
         }
     }
 }

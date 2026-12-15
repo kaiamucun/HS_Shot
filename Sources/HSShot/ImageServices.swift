@@ -279,16 +279,16 @@ enum ImageServices {
 
         var errorDescription: String? {
             switch self {
-            case .noImages: return "結合する画像を追加してください。"
-            case .invalidImage: return "画像のピクセルデータを読み込めませんでした。"
-            case .differentWidths: return "画像の幅が一致しません。同じ撮影範囲・倍率で撮影し直してください。"
-            case .sameFrame: return "前の画像と同じ範囲が写っています。下にスクロールしてから、もう一度撮影してください。"
-            case .noOverlap: return "画像の重なりが確認できません。下へ少しずつスクロールし、前の画面を十分に残して撮影してください。"
-            case .ambiguousOverlap: return "画像の重なり位置を特定できません。文字や図が重なる位置で、下へ少しずつスクロールして撮影してください。"
-            case .tooLarge: return "画像が大きすぎます。縦横32,768ピクセル以内、結合後5,000万ピクセル以内にしてください。"
-            case .tooManyFrames: return "一度に結合できる画像は128枚までです。分けて結合してください。"
-            case .allocation: return "画像の作成に必要なメモリを確保できませんでした。画像を少なくして試してください。"
-            case .ocr(let reason): return "画像の文字を読み取れませんでした。\(reason)"
+            case .noImages: return L("結合する画像を追加してください。")
+            case .invalidImage: return L("画像のピクセルデータを読み込めませんでした。")
+            case .differentWidths: return L("画像の幅が一致しません。同じ撮影範囲・倍率で撮影し直してください。")
+            case .sameFrame: return L("前の画像と同じ範囲が写っています。下にスクロールしてから、もう一度撮影してください。")
+            case .noOverlap: return L("画像の重なりが確認できません。下へ少しずつスクロールし、前の画面を十分に残して撮影してください。")
+            case .ambiguousOverlap: return L("画像の重なり位置を特定できません。文字や図が重なる位置で、下へ少しずつスクロールして撮影してください。")
+            case .tooLarge: return L("画像が大きすぎます。縦横32,768ピクセル以内、結合後5,000万ピクセル以内にしてください。")
+            case .tooManyFrames: return L("一度に結合できる画像は128枚までです。分けて結合してください。")
+            case .allocation: return L("画像の作成に必要なメモリを確保できませんでした。画像を少なくして試してください。")
+            case .ocr(let reason): return L("画像の文字を読み取れませんでした。%@", reason)
             }
         }
     }

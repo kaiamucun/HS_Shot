@@ -2,7 +2,13 @@
 
 Macでコピー履歴、定型文、ファイルの貼り付け、画面の撮影・録画と編集をまとめて使えるアプリです。SwiftUI / AppKitで実装しています。
 
-## Waco v1.5.4
+## 表示言語の切り替え / Language
+
+ホーム右上または初回ガイド左上の地球儀から「日本語」「English」「Macの設定に合わせる」を選べます。「設定」→「表示言語」やクリップボードの設定からも変更できます。表示はすぐに切り替わり、次回も選択が引き継がれます。標準ではMacの優先言語のうち日本語と英語の上位を使います。保存済みのタイトル、コピー履歴、定型文、編集中の文字は翻訳しません。macOSの許可ダイアログなどはシステムの言語設定に従います。
+
+Choose **English**, **日本語** or **Match macOS** from the globe menu on Home or in the tutorial. You can also open **Settings → Language**. Waco remembers your choice and updates the interface immediately. Saved items and text you’re editing stay as you entered them. macOS controls the language of system dialogs.
+
+## Waco v1.5.5
 
 HS ShotはWaco（ワコ）になりました。[配布ページ](https://waco.surge.sh/)では、38秒の紹介動画と[旧版からの更新手順](https://waco.surge.sh/#rename)をご覧いただけます。アプリの識別子、保存先、暗号化に使う情報は共通です。撮影ライブラリやコピー履歴、定型文を移行する操作は必要ありません。
 
@@ -23,7 +29,7 @@ HS ShotはWaco（ワコ）になりました。[配布ページ](https://waco.su
 
 ## 起動
 
-[v1.5.4のDMG](https://github.com/kaiamucun/HS_Shot/releases/download/v1.5.4/Waco-1.5.4.dmg) を開き、WacoをApplicationsへドラッグします。旧版のHS Shotをお使いの場合は、先に[更新方法](docs/installation.md)を確認してください。
+[v1.5.5のDMG](https://github.com/kaiamucun/HS_Shot/releases/download/v1.5.5/Waco-1.5.5.dmg) を開き、WacoをApplicationsへドラッグします。旧版のHS Shotをお使いの場合は、先に[更新方法](docs/installation.md)を確認してください。
 
 ローカルでビルドした場合は `dist/Waco.app` を開いてください。
 

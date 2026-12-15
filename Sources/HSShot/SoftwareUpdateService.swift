@@ -95,12 +95,12 @@ enum SoftwareUpdateError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .invalidVersion: return "このアプリのバージョンを読み取れませんでした。"
-        case .invalidResponse: return "公式リリースの情報を取得できませんでした。時間をおいてもう一度お試しください。"
-        case .rateLimited: return "GitHubの取得上限に達しました。時間をおいてもう一度お試しください。"
-        case .invalidChecksum: return "更新ファイルに対応するSHA-256確認ファイルを読み取れませんでした。"
-        case .sizeMismatch: return "ダウンロードしたファイルサイズが公式リリースと一致しません。"
-        case .digestMismatch: return "更新ファイルのSHA-256が公式リリースと一致しません。"
+        case .invalidVersion: return L("このアプリのバージョンを読み取れませんでした。")
+        case .invalidResponse: return L("公式リリースの情報を取得できませんでした。時間をおいてもう一度お試しください。")
+        case .rateLimited: return L("GitHubの取得上限に達しました。時間をおいてもう一度お試しください。")
+        case .invalidChecksum: return L("更新ファイルに対応するSHA-256確認ファイルを読み取れませんでした。")
+        case .sizeMismatch: return L("ダウンロードしたファイルサイズが公式リリースと一致しません。")
+        case .digestMismatch: return L("更新ファイルのSHA-256が公式リリースと一致しません。")
         }
     }
 }

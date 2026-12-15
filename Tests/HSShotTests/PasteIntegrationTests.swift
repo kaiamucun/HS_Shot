@@ -134,7 +134,7 @@ final class PasteIntegrationTests: XCTestCase {
             try model.editCopiedImage(fixture())
             let preview = try XCTUnwrap(model.activeEditorPreviews.values.first)
             let document = try XCTUnwrap(preview.document)
-            let window = try XCTUnwrap(NSApp.windows.first { $0.title == "コピーした画像 — Waco" })
+            let window = try XCTUnwrap(NSApp.windows.first { $0.title == L("コピーした画像") + " — Waco" })
             defer { window.close() }
             XCTAssertTrue(model.library.items.isEmpty)
             XCTAssertTrue(model.resumeEditor())
@@ -413,14 +413,65 @@ extension PasteIntegrationTests {
         }
     }
 
+    @MainActor func testLanguageSwitchKeepsClipboardContentsAndOpenDraft() throws {
+        let language = AppLanguage.shared
+        let initial = language.selection
+        defer { language.selection = initial }
+        language.selection = .japanese
+        try withPanel { panel, board in
+            let clip = ClipItem(kind: .text, text: "テキスト")
+            panel.store.insert(clip)
+            panel.edit(clip)
+            panel.text += " 日本語"
+            panel.selectionRange = NSRange(location: 0, length: 4)
+            let session = panel.editorSession
+            XCTAssertFalse(panel.copy([]))
+            XCTAssertEqual(panel.message, "コピーする内容がありません。")
+            let revision = board.changeCount
+            let files = ClipItem(kind: .files, files: [URL(fileURLWithPath: "/tmp/100%@.txt"),
+                                                       URL(fileURLWithPath: "/tmp/東京.txt")])
+            XCTAssertEqual(panel.draftTitle, "テキスト")
+            XCTAssertEqual(PasteTab.history.title, "コピー履歴")
+
+            language.selection = .english
+            XCTAssertEqual(panel.draftTitle, "Text")
+            XCTAssertEqual(panel.message, "Nothing to copy.")
+            XCTAssertEqual(PasteTab.history.title, "Clipboard History")
+            XCTAssertEqual(PasteSeparator.line.title, "New Line")
+            XCTAssertEqual(PasteSeparator.line.value(""), "\n")
+            XCTAssertEqual(files.title, "100%@.txt and 1 more")
+            XCTAssertEqual(LF("%@文字", 1), "1 character")
+            XCTAssertEqual(LF("%@文字", 2), "2 characters")
+            XCTAssertEqual(panel.text, "テキスト 日本語")
+            XCTAssertEqual(panel.selectedText, "テキスト")
+            XCTAssertEqual(panel.rows.first?.title, "テキスト")
+
+            language.selection = .japanese
+            XCTAssertEqual(panel.draftTitle, "テキスト")
+            XCTAssertEqual(files.title, "100%@.txt ほか1件")
+            XCTAssertEqual(panel.editorSession, session)
+            XCTAssertEqual(board.changeCount, revision)
+        }
+    }
+
     @MainActor func testPanelTabsFitTheirMinimumWindow() throws {
+        let language = AppLanguage.shared
+        let initial = language.selection
+        defer { language.selection = initial }
+        for choice in [AppLanguage.Selection.japanese, .english] {
+            language.selection = choice
+            try checkPanelLayout(prefix: choice == .english ? "en-" : "")
+        }
+    }
+
+    @MainActor private func checkPanelLayout(prefix: String) throws {
         try withPanel { panel, _ in
             let text = ClipItem(kind: .text, text: "プロジェクトの進捗\n本日の作業内容をまとめました。\nご確認をお願いいたします。")
             panel.store.insert(ClipItem(kind: .url, text: "https://example.com/review"))
             panel.store.insert(ClipItem(kind: .color, text: "#2E6EDD"))
             panel.store.insert(text)
             panel.store.togglePin(text.id)
-            panel.beginText(text.text, title: "画像の認識結果")
+            panel.beginText(text.text, title: L("画像の認識結果"))
             try panel.snippets.save(Snippet(kind: .text, title: "日報", body: "本日の記録 {{date}}"))
             let size = NSSize(width: 780, height: 460)
             let frame = NSRect(origin: .zero, size: size)
@@ -462,7 +513,7 @@ extension PasteIntegrationTests {
                 host.cacheDisplay(in: host.bounds, to: bitmap)
                 XCTAssertGreaterThanOrEqual(bitmap.pixelsWide, Int(size.width))
                 if let directory = ProcessInfo.processInfo.environment["HSSHOT_RENDER_TEST_DIR"] {
-                    let url = URL(fileURLWithPath: directory).appendingPathComponent("\(i)-\(tab).png")
+                    let url = URL(fileURLWithPath: directory).appendingPathComponent(prefix + "\(i)-\(tab).png")
                     try bitmap.representation(using: .png, properties: [:])?.write(to: url)
                 }
                 window.contentView = nil

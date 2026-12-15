@@ -3,39 +3,52 @@ import SwiftUI
 /// Use Waco's real selection and text joining logic on three in-memory examples.
 /// No NSPasteboard or PastePanelController is involved in delivering the reply.
 struct TutorialHistory {
-    let items = [
+    // Keep the IDs and selected order stable when the guide changes language.
+    private let samples = [
         ClipItem(kind: .text, text: "お疲れさまです！"),
         ClipItem(kind: .text, text: "明日は15時に集合です。"),
         ClipItem(kind: .text, text: "場所はひだまり公園です。")
     ]
     private(set) var selection: PasteSelection
-    private(set) var reply: String?
+    private var pasted = false
 
     init() {
-        selection = PasteSelection(cursor: items.first?.id)
+        selection = PasteSelection(cursor: samples.first?.id)
+    }
+
+    var items: [ClipItem] {
+        samples.map { sample in
+            var item = sample
+            item.text = L(sample.text)
+            return item
+        }
     }
 
     mutating func move(_ offset: Int) {
         selection = PasteSelection(cursor: selection.cursor)
         selection.step(offset, ids: items.map(\.id), extending: false)
-        reply = nil
+        pasted = false
     }
 
     mutating func select(_ id: UUID, multiple: Bool) {
         if multiple { selection.toggle(id) }
         else { selection = PasteSelection(cursor: id) }
-        reply = nil
+        pasted = false
     }
 
-    mutating func paste() {
+    mutating func paste() { pasted = true }
+
+    var reply: String? {
+        guard pasted else { return nil }
         let entries = selection.entries(in: items.map(PasteEntry.clip))
         let clips = entries.compactMap { entry -> ClipItem? in
             guard case .clip(let item) = entry else { return nil }
             return item
         }
         if case .text(let text) = try? PasteBatch(clips, separator: "\n", trim: false) {
-            reply = text
+            return text
         }
+        return nil
     }
 }
 
@@ -80,7 +93,7 @@ struct TutorialClipboard: View {
     }
 
     var body: some View {
-        GuidePage(section: "コピペ", icon: "doc.on.clipboard", title: "前のコピーを貼ってみよう") {
+        GuidePage(section: L("コピペ"), icon: "doc.on.clipboard", title: L("前のコピーを貼ってみよう")) {
             VStack(spacing: 0) {
                 panel
                 GuideKeys(modifiers: modifiers, key: "V", held: demo.holding ? modifiers : session.held,
@@ -90,8 +103,8 @@ struct TutorialClipboard: View {
         } instructions: {
             VStack(alignment: .leading, spacing: 23) {
                 Text(instruction).guideDescription().contentTransition(.opacity)
-                GuideSteps(labels: ["\(symbols) を押したまま", session.taps == 1 ? "もう一度 V を押す" : "V を2回押して選ぶ",
-                                    "指を離して貼る"], current: progress)
+                GuideSteps(labels: [L("%@ を押したまま", symbols), session.taps == 1 ? L("もう一度 V を押す") : L("V を2回押して選ぶ"),
+                                    L("指を離して貼る")], current: progress)
                 alternative
                 if !session.isFixture { keyMenu }
             }
@@ -108,13 +121,13 @@ struct TutorialClipboard: View {
     }
 
     private var instruction: String {
-        if done { return "貼れました！　別の文章でも試せます。" }
-        if session.taps >= 2 { return "V を押すたびに次の候補へ。" }
-        if session.taps == 1 { return "履歴が開きました。\(symbols) はそのまま。" }
-        if shortcuts.conflicts.contains(.history) { return "キーが競合中です。左のキーをクリック。" }
-        if !history.selection.order.isEmpty { return "Return で選んだ順にまとめて貼れます。" }
-        if session.historyOpen { return "1回で履歴が開き、2回目で次の候補へ。" }
-        return "「明日は15時に集合です。」を返信欄へ。"
+        if done { return L("貼れました！　別の文章でも試せます。") }
+        if session.taps >= 2 { return L("V を押すたびに次の候補へ。") }
+        if session.taps == 1 { return L("履歴が開きました。%@ はそのまま。", symbols) }
+        if shortcuts.conflicts.contains(.history) { return L("キーが競合中です。左のキーをクリック。") }
+        if !history.selection.order.isEmpty { return L("Return で選んだ順にまとめて貼れます。") }
+        if session.historyOpen { return L("1回で履歴が開き、2回目で次の候補へ。") }
+        return L("「%@」を返信欄へ。", history.items[1].text)
     }
 
     private func clickKeys() {
@@ -123,16 +136,16 @@ struct TutorialClipboard: View {
     }
 
     private var mouseLabel: String {
-        if done { return "もう一度試す" }
-        if session.taps >= 2 { return "指を離して貼る" }
-        if session.taps == 1 { return "もう一度 V を押す" }
-        return "キーのクリックでも練習できます"
+        if done { return L("もう一度試す") }
+        if session.taps >= 2 { return L("指を離して貼る") }
+        if session.taps == 1 { return L("もう一度 V を押す") }
+        return L("キーのクリックでも練習できます")
     }
 
     private var keyMenu: some View {
         HStack(spacing: 10) {
             Menu {
-                Text("ほかのアプリから履歴を開くキー")
+                Text(L("ほかのアプリから履歴を開くキー"))
                 ForEach(PasteAction.history.bindings.indices, id: \.self) { index in
                     Button {
                         session.resetHistory()
@@ -145,21 +158,21 @@ struct TutorialClipboard: View {
                 }
             } label: {
                 let choice = shortcuts.choices[.history, default: 0]
-                Text("履歴キー　" + PasteAction.history.bindings[choice].name)
-            }.fixedSize().help("ほかのアプリから履歴を開くキーを設定")
+                Text(L("履歴キー　%@", PasteAction.history.bindings[choice].name))
+            }.fixedSize().help(L("ほかのアプリから履歴を開くキーを設定"))
             if shortcuts.conflicts.contains(.history) {
-                Text("競合中").foregroundStyle(ShotTheme.muted)
+                Text(L("競合中")).foregroundStyle(ShotTheme.muted)
             } else if shortcuts.choices[.history, default: 0] == 0 {
-                Text("他のアプリと重なるときはクリックで。").foregroundStyle(ShotTheme.muted)
+                Text(L("他のアプリと重なるときはクリックで。")).foregroundStyle(ShotTheme.muted)
             }
         }.font(.system(size: 12))
     }
 
     private var alternative: some View {
         HStack(spacing: 6) {
-            arrow(.upArrow, symbol: "arrow.up", label: "上の履歴", offset: -1)
-            arrow(.downArrow, symbol: "arrow.down", label: "下の履歴", offset: 1)
-            Text("で選んで Return でも貼れます。").foregroundStyle(ShotTheme.muted)
+            arrow(.upArrow, symbol: "arrow.up", label: L("上の履歴"), offset: -1)
+            arrow(.downArrow, symbol: "arrow.down", label: L("下の履歴"), offset: 1)
+            Text(L("で選んで Return でも貼れます。")).foregroundStyle(ShotTheme.muted)
         }
     }
 
@@ -167,7 +180,7 @@ struct TutorialClipboard: View {
 
     private var panel: some View {
         VStack(spacing: 0) {
-            GuideWindowBar(title: demonstrating ? "コピー履歴の見本" : "コピー履歴")
+            GuideWindowBar(title: demonstrating ? L("コピー履歴の見本") : L("コピー履歴"))
             VStack(spacing: 2) {
                 ForEach(history.items.indices, id: \.self) { i in row(history.items[i], index: i) }
             }
@@ -175,9 +188,9 @@ struct TutorialClipboard: View {
             .animation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.16), value: demo.row)
             .animation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.14), value: history.selection.cursor)
             HStack {
-                Text("練習用の返信欄")
+                Text(L("練習用の返信欄"))
                 Spacer()
-                Text("○ で複数選択")
+                Text(L("○ で複数選択"))
             }.font(.system(size: 11, weight: .medium)).foregroundStyle(ShotTheme.muted)
                 .padding(.horizontal, 16).padding(.top, 11).padding(.bottom, 5)
             ZStack(alignment: .leading) {
@@ -189,7 +202,7 @@ struct TutorialClipboard: View {
                             insertion: .offset(x: 25, y: -CGFloat(distance)).combined(with: .opacity),
                             removal: .opacity))
                 } else {
-                    Text("ここに貼り付けます").foregroundStyle(ShotTheme.muted)
+                    Text(L("ここに貼り付けます")).foregroundStyle(ShotTheme.muted)
                 }
             }
             .lineSpacing(1).font(.system(size: 12, weight: .medium))
@@ -225,7 +238,7 @@ struct TutorialClipboard: View {
                 } else {
                     Image(systemName: "circle").font(.system(size: 17)).frame(width: 19, height: 19)
                 }
-            }.accessibilityLabel(item.text + (order == nil ? "をまとめ貼りに追加" : "の選択を解除"))
+            }.accessibilityLabel(order == nil ? L("%@をまとめ貼りに追加", item.text) : L("%@の選択を解除", item.text))
             Button { session.chooseHistory(item.id, multiple: false) } label: {
                 Text(item.text).fontWeight(active ? .semibold : .regular)
                     .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading).contentShape(Rectangle())
@@ -241,23 +254,39 @@ struct TutorialClipboard: View {
     }
 }
 
+enum TutorialRecipient: CaseIterable {
+    case tanaka, sato, yamamoto
+
+    var name: String {
+        switch self {
+        case .tanaka: L("田中")
+        case .sato: L("佐藤")
+        case .yamamoto: L("山本")
+        }
+    }
+
+    func invitation(at date: Date = Date()) throws -> String {
+        let format = L("{{input name=\"name\"}}さん、{{date format=\"M月d日\"}}の撮影会のご案内です。")
+        return try SnippetTemplate(format).render(at: date, values: ["name": name])
+    }
+}
+
 struct TutorialSnippet: View {
-    @Binding var recipient: String?
+    @Binding var recipient: TutorialRecipient?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private let template = SnippetTemplate(#"{{input name="宛名"}}さん、{{date format="M月d日"}}の撮影会のご案内です。"#)
 
     var body: some View {
-        GuidePage(section: "コピペ", icon: "text.badge.plus", title: "定型文に宛名を入れよう") {
+        GuidePage(section: L("コピペ"), icon: "text.badge.plus", title: L("定型文に宛名を入れよう")) {
             VStack(spacing: 0) {
                 ShotMascot(placement: .library).offset(y: 10)
                 VStack(alignment: .leading, spacing: 0) {
-                    GuideWindowBar(title: "撮影会のお誘い")
+                    GuideWindowBar(title: L("撮影会のお誘い"))
                     Divider()
                     Group {
-                        if let recipient, let reply = try? template.render(values: ["宛名": recipient]) {
+                        if let recipient, let reply = try? recipient.invitation() {
                             Text(reply)
                         } else {
-                            Text("［宛名］さん、［今日の日付］の撮影会のご案内です。")
+                            Text(L("［宛名］さん、［今日の日付］の撮影会のご案内です。"))
                         }
                     }.id(recipient).transition(.push(from: .bottom))
                         .font(.system(size: 16, weight: .medium)).lineSpacing(6)
@@ -268,23 +297,23 @@ struct TutorialSnippet: View {
             }
         } instructions: {
             VStack(alignment: .leading, spacing: 22) {
-                Text("相手を選ぶと、今日の日付も入ります。").guideDescription()
+                Text(L("相手を選ぶと、今日の日付も入ります。")).guideDescription()
                 HStack(spacing: 8) {
-                    ForEach(["田中", "佐藤", "山本"], id: \.self) { name in
+                    ForEach(TutorialRecipient.allCases, id: \.self) { person in
                         Button {
-                            recipient = name
+                            recipient = person
                         } label: {
-                            Text(name + "さん").fontWeight(.semibold).frame(width: 104, height: 39)
-                                .foregroundStyle(name == recipient ? Color.white : ShotTheme.text)
-                                .background(name == recipient ? ShotTheme.accent : ShotTheme.sidebar, in: Capsule())
-                        }.buttonStyle(.plain).accessibilityAddTraits(recipient == name ? .isSelected : [])
+                            Text(L("%@さん", person.name)).fontWeight(.semibold).frame(width: 104, height: 39)
+                                .foregroundStyle(person == recipient ? Color.white : ShotTheme.text)
+                                .background(person == recipient ? ShotTheme.accent : ShotTheme.sidebar, in: Capsule())
+                        }.buttonStyle(.plain).accessibilityAddTraits(recipient == person ? .isSelected : [])
                     }
                 }
                 if recipient != nil {
-                    Label("宛名と今日の日付が入りました！", systemImage: "checkmark.circle.fill")
+                    Label(L("宛名と今日の日付が入りました！"), systemImage: "checkmark.circle.fill")
                         .foregroundStyle(ShotTheme.accent)
                 }
-                Label("登録は「スニペット」→「新規」から。", systemImage: "lightbulb")
+                Label(L("登録は「スニペット」→「新規」から。"), systemImage: "lightbulb")
                     .foregroundStyle(ShotTheme.muted)
             }
         }

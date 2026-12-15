@@ -5,6 +5,16 @@ import XCTest
 
 final class TutorialViewTests: XCTestCase {
     @MainActor func testTutorialPagesFitTheirMinimumWindow() throws {
+        let language = AppLanguage.shared
+        let previous = language.selection
+        defer { language.selection = previous }
+        language.selection = .japanese
+        try verifyPages(prefix: "tutorial-")
+        language.selection = .english
+        try verifyPages(prefix: "tutorial-en-")
+    }
+
+    @MainActor private func verifyPages(prefix: String) throws {
         _ = NSApplication.shared
         let suite = "HSShot.TutorialViewTests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -46,7 +56,7 @@ final class TutorialViewTests: XCTestCase {
                 for item in session.history.items { session.history.select(item.id, multiple: true) }
                 session.history.paste()
             }
-            if name == "filled" { session.recipient = "田中" }
+            if name == "filled" { session.recipient = .tanaka }
             if name == "selected" { session.captureSelection = TutorialRegion.example }
             session.editTool = TutorialEditTool(rawValue: name)
             let view = TutorialView(step: step, session: session, screenPermission: name == "granted",
@@ -78,7 +88,7 @@ final class TutorialViewTests: XCTestCase {
             if let directory = ProcessInfo.processInfo.environment["HSSHOT_RENDER_TEST_DIR"], !directory.isEmpty {
                 let root = URL(fileURLWithPath: directory, isDirectory: true)
                 try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-                try png.write(to: root.appendingPathComponent("tutorial-\(name).png"), options: .atomic)
+                try png.write(to: root.appendingPathComponent("\(prefix)\(name).png"), options: .atomic)
             }
             window.contentView = nil
         }

@@ -57,10 +57,10 @@ struct TutorialPractice: View {
     private var stage: CaptureDemo { demonstrating ? demo : .idle }
 
     var body: some View {
-        GuidePage(section: "スクショを試そう", icon: "viewfinder", title: "わんころを囲んで撮ろう") {
+        GuidePage(section: L("スクショを試そう"), icon: "viewfinder", title: L("わんころを囲んで撮ろう")) {
             VStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    GuideWindowBar(title: taken ? "撮影できました！" : session.captureArmed ? "範囲を選択" : "範囲選択の見本")
+                    GuideWindowBar(title: taken ? L("撮影できました！") : session.captureArmed ? L("範囲を選択") : L("範囲選択の見本"))
                     landscape.frame(height: 198).padding([.horizontal, .bottom], 7)
                 }.sampleWindow()
                 GuideKeys(key: "2", held: demonstrating ? stage.held : session.held,
@@ -72,11 +72,11 @@ struct TutorialPractice: View {
         } instructions: {
             VStack(alignment: .leading, spacing: 20) {
                 Text(instruction).guideDescription()
-                GuideSteps(labels: [conflict ? "画面の ⇧ ⌘ 2 をクリック" : "⇧ ⌘ 2 を押す",
-                                    "わんころをドラッグで囲む",
-                                    "左下のプレビューを開く"],
+                GuideSteps(labels: [conflict ? L("画面の ⇧ ⌘ 2 をクリック") : L("⇧ ⌘ 2 を押す"),
+                                    L("わんころをドラッグで囲む"),
+                                    L("左下のプレビューを開く")],
                            current: taken ? 2 : session.captureArmed ? 1 : 0)
-                Button(taken ? "もう一度撮る" : "見本を選択（スペース）") {
+                Button(taken ? L("もう一度撮る") : L("見本を選択（スペース）")) {
                     if taken { session.resetCapture(); missed = false }
                     else { chooseExample() }
                 }.buttonStyle(.link).keyboardShortcut(.space, modifiers: [])
@@ -95,11 +95,11 @@ struct TutorialPractice: View {
     }
 
     private var instruction: String {
-        if taken { return "囲んだところだけ撮れました！" }
+        if taken { return L("囲んだところだけ撮れました！") }
         if session.captureArmed {
-            return missed ? "耳と足が入るように、もう少し広く！" : "点線が目安です。Esc で取り消せます。"
+            return missed ? L("耳と足が入るように、もう少し広く！") : L("点線が目安です。Esc で取り消せます。")
         }
-        return conflict ? "キーが競合中です。左のキーをクリックしましょう。" : "練習用の画像です。左のキーでも試せます。"
+        return conflict ? L("キーが競合中です。左のキーをクリックしましょう。") : L("練習用の画像です。左のキーでも試せます。")
     }
 
     private var landscape: some View {
@@ -137,8 +137,8 @@ struct TutorialPractice: View {
                     missed = result == nil
                 })
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("草原に座る\(ShotMascot.name)を囲む練習")
-            .accessibilityAction(named: "見本を選択") { chooseExample() }
+            .accessibilityLabel(L("草原に座る%@を囲む練習", ShotMascot.name))
+            .accessibilityAction(named: L("見本を選択")) { chooseExample() }
             .overlay(alignment: .bottomLeading) {
                 ZStack {
                     if !guide.isEmpty {
@@ -172,7 +172,7 @@ struct TutorialPractice: View {
         return Group {
             if live {
                 Button(action: session.next) { image }
-                    .buttonStyle(.plain).accessibilityLabel("撮った画像のプレビューを開く")
+                    .buttonStyle(.plain).accessibilityLabel(L("撮った画像のプレビューを開く"))
             } else {
                 image.allowsHitTesting(false).accessibilityHidden(true)
             }
@@ -235,10 +235,10 @@ struct TutorialEditPractice: View {
     @ObservedObject var session: TutorialSession
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var tool: TutorialEditTool? { session.editTool }
-    private let meeting = "15:00　ひだまり公園"
+    private var meeting: String { L("15:00　ひだまり公園") }
 
     var body: some View {
-        GuidePage(section: "スクショを試そう", icon: "pencil.and.outline", title: "書き込む、隠す、文字にする") {
+        GuidePage(section: L("スクショを試そう"), icon: "pencil.and.outline", title: L("書き込む、隠す、文字にする")) {
             VStack(spacing: 0) {
                 ShotMascot(placement: .library).offset(y: 10)
                 invitation
@@ -248,22 +248,22 @@ struct TutorialEditPractice: View {
         } instructions: {
             VStack(alignment: .leading, spacing: 15) {
                 Text(editHint).guideDescription()
-                action(.arrow, "矢印で集合場所を示す", EditorTool.arrow.symbol)
-                action(.redact, "予約番号を黒塗りにする", EditorTool.redact.symbol)
-                action(.text, "文字を読み取る　⇧⌘8", "text.viewfinder")
-                Button("元に戻す") { session.editTool = nil }.buttonStyle(.link).disabled(tool == nil)
+                action(.arrow, L("矢印で集合場所を示す"), EditorTool.arrow.symbol)
+                action(.redact, L("予約番号を黒塗りにする"), EditorTool.redact.symbol)
+                action(.text, L("文字を読み取る　⇧⌘8"), "text.viewfinder")
+                Button(L("元に戻す")) { session.editTool = nil }.buttonStyle(.link).disabled(tool == nil)
             }
         }
     }
 
     private var editHint: String {
         switch tool {
-        case .arrow: "編集画面では「矢印」を選んでドラッグ。"
-        case .redact: "「塗りつぶし秘匿」で予約番号を隠せました。"
-        case .text: "読み取り例「\(meeting)」"
+        case .arrow: L("編集画面では「矢印」を選んでドラッグ。")
+        case .redact: L("「塗りつぶし秘匿」で予約番号を隠せました。")
+        case .text: L("読み取り例「%@」", meeting)
         case nil: session.captureConflicts.contains("8")
-            ? "⇧⌘8 は競合中です。ボタンで試しましょう。"
-            : "案内状の見本で、好きなツールを試しましょう。"
+            ? L("⇧⌘8 は競合中です。ボタンで試しましょう。")
+            : L("案内状の見本で、好きなツールを試しましょう。")
         }
     }
 
@@ -286,7 +286,7 @@ struct TutorialEditPractice: View {
 
     private var invitation: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("わんころ撮影会", systemImage: "camera.fill").fontWeight(.semibold).foregroundStyle(ShotTheme.accent)
+            Label(L("わんころ撮影会"), systemImage: "camera.fill").fontWeight(.semibold).foregroundStyle(ShotTheme.accent)
             Text(meeting)
                 .font(.system(size: 18, weight: .bold))
                 .padding(.vertical, 3)
@@ -308,7 +308,7 @@ struct TutorialEditPractice: View {
                 }
             Divider()
             HStack {
-                Text("予約番号").foregroundStyle(ShotTheme.muted)
+                Text(L("予約番号")).foregroundStyle(ShotTheme.muted)
                 Spacer()
                 Text("WACO-0314").monospaced().frame(width: 98, height: 17)
                     .overlay {
@@ -316,7 +316,7 @@ struct TutorialEditPractice: View {
                             Rectangle().fill(.black).transition(.scale(scale: 0.01, anchor: .leading))
                         }
                     }
-                    .accessibilityLabel(tool == .redact ? "黒塗り済み" : "WACO-0314")
+                    .accessibilityLabel(tool == .redact ? L("黒塗り済み") : "WACO-0314")
             }
         }
         .animation(reduceMotion ? nil : .spring(duration: 0.44, bounce: 0.15), value: tool)

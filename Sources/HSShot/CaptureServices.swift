@@ -29,13 +29,13 @@ enum CaptureError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidDelay:
-            return "撮影までの待ち時間は0〜3,600秒で指定してください。"
+            return L("撮影までの待ち時間は0〜3,600秒で指定してください。")
         case .alreadyCapturing:
-            return "別の撮影が進行中です。選択を完了するか、Escキーでキャンセルしてください。"
+            return L("別の撮影が進行中です。選択を完了するか、Escキーでキャンセルしてください。")
         case .permissionDenied:
-            return "画面収録の許可が必要です。システム設定 → プライバシーとセキュリティ → 画面収録（画面とシステムオーディオの収録）でWacoを許可し、アプリを再起動してください。"
+            return L("画面収録の許可が必要です。システム設定 → プライバシーとセキュリティ → 画面収録（画面とシステムオーディオの収録）でWacoを許可し、アプリを再起動してください。")
         case .failed(let detail):
-            return "スクリーンショットを保存できませんでした。\(detail)"
+            return L("スクリーンショットを保存できませんでした。%@", detail)
         }
     }
 }
@@ -137,16 +137,16 @@ final class CaptureService {
            detail.isEmpty || detail.localizedCaseInsensitiveContains("cancel") {
             return nil
         }
-        throw CaptureError.failed(detail.isEmpty ? "撮影をやり直してください。" : String(detail.prefix(300)))
+        throw CaptureError.failed(detail.isEmpty ? L("撮影をやり直してください。") : String(detail.prefix(300)))
     }
 
     private func writePNG(_ image: CGImage, to url: URL) throws {
         guard let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else {
-            throw CaptureError.failed("画像ファイルを作成できませんでした。")
+            throw CaptureError.failed(L("画像ファイルを作成できませんでした。"))
         }
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination) else {
-            throw CaptureError.failed("画像ファイルへの書き込みに失敗しました。")
+            throw CaptureError.failed(L("画像ファイルへの書き込みに失敗しました。"))
         }
     }
 }

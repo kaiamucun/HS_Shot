@@ -13,29 +13,29 @@ struct PasteTextEditor: View {
             HStack {
                 Label(controller.draftTitle, systemImage: "square.and.pencil").fontWeight(.semibold)
                 Spacer()
-                Text("アプリ終了まで保持").font(.caption).foregroundStyle(.secondary)
+                Text(L("アプリ終了まで保持")).font(.caption).foregroundStyle(.secondary)
                 Button { controller.findInEditor.toggle() } label: {
-                    Label("検索と置換", systemImage: "magnifyingglass")
-                }.keyboardShortcut("f").help("文中を検索 ⌘F")
-                Button("前後の空白を除く") {
+                    Label(L("検索と置換"), systemImage: "magnifyingglass")
+                }.keyboardShortcut("f").help(L("文中を検索 ⌘F"))
+                Button(L("前後の空白を除く")) {
                     controller.text = controller.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 }
-                Button("元に戻す") { controller.text = controller.original }.disabled(controller.text == controller.original)
+                Button(L("元の文に戻す")) { controller.text = controller.original }.disabled(controller.text == controller.original)
             }
             if controller.findInEditor { PasteFindBar(search: search, controller: controller) }
             SelectableEditor(controller: controller, search: search)
                 .overlay(RoundedRectangle(cornerRadius: 7).stroke(ShotTheme.border))
             HStack {
-                Text("\(controller.text.count)文字").font(.caption).foregroundStyle(ShotTheme.muted)
+                Text(LF("%@文字", controller.text.count)).font(.caption).foregroundStyle(ShotTheme.muted)
                 Spacer()
-                Button("履歴に追加") { store.insert(item); controller.tab = .history }
-                if !store.temporary { Button("スニペットに登録…") { controller.registerSnippet(item) } }
+                Button(L("履歴に追加")) { store.insert(item); controller.tab = .history }
+                if !store.temporary { Button(L("スニペットに登録…")) { controller.registerSnippet(item) } }
                 if let part = controller.selectedText {
-                    Button("選択をコピー") { controller.send([ClipItem(kind: .text, text: part)], paste: false) }
-                    Button("選択を貼り付け") { controller.send([ClipItem(kind: .text, text: part)], paste: true) }
+                    Button(L("選択をコピー")) { controller.send([ClipItem(kind: .text, text: part)], paste: false) }
+                    Button(L("選択を貼り付け")) { controller.send([ClipItem(kind: .text, text: part)], paste: true) }
                 }
-                Button("全文コピー") { controller.send([item], paste: false) }
-                Button("全文を貼り付け") { controller.send([item], paste: true) }
+                Button(L("全文コピー")) { controller.send([item], paste: false) }
+                Button(L("全文を貼り付け")) { controller.send([item], paste: true) }
                     .buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
             }.disabled(controller.text.isEmpty)
         }.padding(16).onChange(of: controller.text) { _, _ in controller.markTextActive() }

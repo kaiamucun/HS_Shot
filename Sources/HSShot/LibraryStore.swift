@@ -30,17 +30,18 @@ enum LibraryError: LocalizedError {
     case invalidImage, missingFile, unsupportedFile, invalidDraft
     var errorDescription: String? {
         switch self {
-        case .invalidImage: return "画像を読み込めませんでした。"
-        case .missingFile: return "元のファイルが見つかりません。"
-        case .unsupportedFile: return "PNG・JPEGなどの画像、MP4・MOVの動画に対応しています。"
-        case .invalidDraft: return "下書きが見つからないか、すでに完了しています。履歴から開き直してください。"
+        case .invalidImage: return L("画像を読み込めませんでした。")
+        case .missingFile: return L("元のファイルが見つかりません。")
+        case .unsupportedFile: return L("PNG・JPEGなどの画像、MP4・MOVの動画に対応しています。")
+        case .invalidDraft: return L("下書きが見つからないか、すでに完了しています。履歴から開き直してください。")
         }
     }
 }
 
 final class LibraryStore: ObservableObject {
     @Published private(set) var items: [CaptureItem] = []
-    @Published private(set) var recoveryMessage: String?
+    @Published private var recoveryNotice: (() -> String)?
+    var recoveryMessage: String? { recoveryNotice?() }
     let root: URL
     private let recovery: LibraryRecovery
     private var backup: LibraryBackup?
@@ -60,7 +61,7 @@ final class LibraryStore: ObservableObject {
                 try loadBackup(catalog: catalog)
             } catch {
                 retryBackupLoad = true
-                recoveryMessage = "履歴は読み込めました。バックアップを利用できません：" + error.localizedDescription
+                recoveryNotice = { L("履歴は読み込めました。バックアップを利用できません：") + error.localizedDescription }
             }
             return
         }
@@ -72,7 +73,7 @@ final class LibraryStore: ObservableObject {
             // metadata for files temporarily missing from a restored folder.
             try JSONEncoder().encode(rebuilt).write(to: indexURL, options: .atomic)
             items = rebuilt
-            recoveryMessage = "履歴を復元しました（" + String(rebuilt.count) + "件）。"
+            recoveryNotice = { [count = rebuilt.count] in LF("履歴を復元しました（%@件）。", count) }
         }
     }
 
@@ -137,9 +138,11 @@ final class LibraryStore: ObservableObject {
         let restored = try recovery.supplement(items, backup: backup)
         let added = restored.items.count - items.count
         if added > 0 { try commit(restored.items) }
-        recoveryMessage = added == 0 ? "追加で復元できる項目はありません。" : String(added) + "件を履歴に復元しました。"
+        recoveryNotice = { added == 0 ? L("追加で復元できる項目はありません。") : LF("%@件を履歴に復元しました。", added) }
         if restored.rebuiltPreviews > 0 {
-            recoveryMessage = "編集データから画像を" + String(restored.rebuiltPreviews) + "件再生成し、履歴を復元しました。"
+            recoveryNotice = { [count = restored.rebuiltPreviews] in
+                LF("編集データから画像を%@件再生成し、履歴を復元しました。", count)
+            }
         }
         return added
     }
@@ -382,7 +385,7 @@ final class LibraryStore: ObservableObject {
         // rolled back by callers if promotion fails. The prepared copy survives.
         backup = nextBackup
         do { try recovery.promotePending() }
-        catch { recoveryMessage = "履歴を保存しました。バックアップの更新を次回再試行します。" }
+        catch { recoveryNotice = { L("履歴を保存しました。バックアップの更新を次回再試行します。") } }
         items = next
     }
 }

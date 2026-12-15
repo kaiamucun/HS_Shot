@@ -133,9 +133,9 @@ private enum VaultError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidPath: return "暗号化したデータの保存先を確認してください。"
-        case .keychain(let status): return "キーチェーンで暗号鍵を使用できません（\(status)）。"
-        case .authentication: return "暗号化したデータを検証できません。鍵またはファイルを確認してください。"
+        case .invalidPath: return L("暗号化したデータの保存先を確認してください。")
+        case .keychain(let status): return L("キーチェーンで暗号鍵を使用できません（%@）。", String(status))
+        case .authentication: return L("暗号化したデータを検証できません。鍵またはファイルを確認してください。")
         }
     }
 }

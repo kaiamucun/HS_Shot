@@ -21,10 +21,10 @@ struct PasteLengthFilter: Equatable {
     }
 
     var summary: String {
-        guard isActive else { return "文字数" }
-        guard let maximum else { return "\(minimum)字以上" }
-        if minimum == maximum { return "\(minimum)字" }
-        return minimum == 0 ? "\(maximum)字以下" : "\(minimum)〜\(maximum)字"
+        guard isActive else { return L("文字数") }
+        guard let maximum else { return L("%@字以上", String(minimum)) }
+        if minimum == maximum { return LF("%@字", minimum) }
+        return minimum == 0 ? L("%@字以下", String(maximum)) : L("%@〜%@字", String(minimum), String(maximum))
     }
 
     // Each history item is limited to 16 MiB, including manually saved edits.
@@ -55,15 +55,15 @@ struct PasteLengthButton: View {
                 Image(systemName: filter.isActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                 ViewThatFits(in: .horizontal) {
                     Text(filter.summary).monospacedDigit().fixedSize()
-                    Text("文字数")
+                    Text(L("文字数"))
                 }
             }.frame(width: 68)
                 .foregroundStyle(filter.isActive ? ShotTheme.accent : ShotTheme.text)
         }
         .controlSize(.small)
-        .accessibilityLabel("文字数で絞り込む")
-        .accessibilityValue(filter.isActive ? filter.summary : "指定なし")
-        .help(filter.isActive ? "文字数を変更・解除（\(filter.summary)）" : "文字数で絞り込む")
+        .accessibilityLabel(L("文字数で絞り込む"))
+        .accessibilityValue(filter.isActive ? filter.summary : L("指定なし"))
+        .help(filter.isActive ? L("文字数を変更・解除（%@）", filter.summary) : L("文字数で絞り込む"))
         .popover(isPresented: $showing) { PasteLengthControls(filter: $filter) }
     }
 }
@@ -83,23 +83,23 @@ private struct PasteLengthControls: View {
     var body: some View {
         let draft = PasteLengthFilter(minimumText: minimum, maximumText: maximum)
         VStack(alignment: .leading, spacing: 12) {
-            Text("文字数で絞り込む").font(.headline)
-            row("最小", text: $minimum, upper: false)
-            row("最大", text: $maximum, upper: true)
+            Text(L("文字数で絞り込む")).font(.headline)
+            row(L("最小"), text: $minimum, upper: false)
+            row(L("最大"), text: $maximum, upper: true)
             if draft == nil {
-                Text("0〜16,777,216の整数で、最小を最大以下にしてください。")
+                Text(L("0〜16,777,216の整数で、最小を最大以下にしてください。"))
                     .font(.caption).foregroundStyle(.red)
             } else {
-                Text("テキスト・URL・色が対象です。空白や改行も数えます。")
+                Text(L("テキスト・URL・色が対象です。空白や改行も数えます。"))
                     .font(.caption).foregroundStyle(.secondary)
             }
             HStack {
-                Button("クリア") {
+                Button(L("クリア")) {
                     filter = PasteLengthFilter()
                     dismiss()
                 }
                 Spacer()
-                Button("完了") { dismiss() }.disabled(draft == nil).keyboardShortcut(.defaultAction)
+                Button(L("完了")) { dismiss() }.disabled(draft == nil).keyboardShortcut(.defaultAction)
             }
         }
         .frame(width: 308).padding(16)
@@ -124,12 +124,12 @@ private struct PasteLengthControls: View {
         return HStack {
             Text(label)
             Slider(value: position, in: 0...end)
-                .accessibilityLabel("\(label)文字数")
-                .accessibilityValue(upper && filter.maximum == nil ? "上限なし" : "\(count)文字")
-            TextField(upper ? "上限なし" : "0", text: text)
-                .accessibilityLabel("\(label)文字数の入力")
+                .accessibilityLabel(L("%@文字数", label))
+                .accessibilityValue(upper && filter.maximum == nil ? L("上限なし") : LF("%@文字", count))
+            TextField(upper ? L("上限なし") : "0", text: text)
+                .accessibilityLabel(L("%@文字数の入力", label))
                 .monospacedDigit().multilineTextAlignment(.trailing).frame(width: 86)
-            Text("字").foregroundStyle(.secondary)
+            Text(L("字")).foregroundStyle(.secondary)
         }
     }
 }

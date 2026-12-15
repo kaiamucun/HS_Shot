@@ -4,13 +4,14 @@ import UserNotifications
 
 @MainActor
 final class AppUpdateController: ObservableObject {
-    static let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.5.4"
+    static let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.5.5"
     private static let interval: TimeInterval = 6 * 60 * 60
 
     @Published private(set) var availableVersion: String?
     @Published private(set) var isChecking = false
     @Published private(set) var isDownloading = false
-    @Published private(set) var message: String?
+    @Published private var statusText: (() -> String)?
+    var message: String? { statusText?() }
     @Published private(set) var notificationsEnabled: Bool
     @Published var autoCheck: Bool {
         didSet {
@@ -39,8 +40,8 @@ final class AppUpdateController: ObservableObject {
     var commandVersion: String? { release?.hasCommandArchive == true ? release?.version : nil }
     var installNotice: String {
         usesDiskImage
-            ? "ダウンロード後に下書きを保存し、DMGを開いてWacoを終了します。アプリをApplicationsにドラッグしてください。"
-            : "ダウンロード後は編集中の下書きを保存し、インストーラを開いてWacoを終了します。"
+            ? L("ダウンロード後に下書きを保存し、DMGを開いてWacoを終了します。アプリをApplicationsにドラッグしてください。")
+            : L("ダウンロード後は編集中の下書きを保存し、インストーラを開いてWacoを終了します。")
     }
     private var started = false
     private var checkingAutomatically = false
@@ -57,8 +58,8 @@ final class AppUpdateController: ObservableObject {
                   download: { try await service.download($0) }, notify: { version in
             guard Bundle.main.bundleURL.pathExtension == "app" else { return }
             let content = UNMutableNotificationContent()
-            content.title = "Waco のアップデートがあります"
-            content.body = "v\(version) を利用できます。通知を開くと更新できます。"
+            content.title = L("Waco のアップデートがあります")
+            content.body = L("v%@ を利用できます。通知を開くと更新できます。", version)
             try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "hs-shot-update", content: content, trigger: nil))
         }, requestPermission: {
             guard Bundle.main.bundleURL.pathExtension == "app" else { return false }
@@ -116,11 +117,11 @@ final class AppUpdateController: ObservableObject {
                 guard let self, !Task.isCancelled else { return }
                 release = result
                 availableVersion = result?.version
-                message = result == nil ? "Waco v\(version) は最新版です。" : nil
+                statusText = result == nil ? { L("Waco v%@ は最新版です。", version) } : nil
                 notifyIfNeeded()
             } catch {
                 guard let self, !Task.isCancelled else { return }
-                message = "アップデートを確認できませんでした。\(error.localizedDescription)"
+                statusText = { L("アップデートを確認できませんでした。%@", error.localizedDescription) }
             }
             self?.isChecking = false
             self?.checkingAutomatically = false
@@ -140,7 +141,7 @@ final class AppUpdateController: ObservableObject {
             else {
                 notificationsEnabled = false
                 defaults.set(false, forKey: "updates.systemNotifications")
-                message = "macOSの「システム設定」→「通知」でWacoの通知を許可してください。"
+                statusText = { L("macOSの「システム設定」→「通知」でWacoの通知を許可してください。") }
             }
         }
     }
@@ -158,7 +159,7 @@ final class AppUpdateController: ObservableObject {
                 notified.append(version)
                 defaults.set(notified, forKey: "updates.notifiedVersions")
             } catch {
-                message = "macOSに通知を表示できませんでした。アプリ内から更新できます。"
+                statusText = { L("macOSに通知を表示できませんでした。アプリ内から更新できます。") }
             }
         }
     }
@@ -166,9 +167,9 @@ final class AppUpdateController: ObservableObject {
     func installAvailableUpdate() {
         guard let release, !isChecking, !isDownloading else { return }
         do { try prepareToInstall() }
-        catch { message = error.localizedDescription; return }
+        catch { statusText = { error.localizedDescription }; return }
         isDownloading = true
-        message = nil
+        statusText = nil
         Task {
             defer { isDownloading = false }
             do {
@@ -179,8 +180,10 @@ final class AppUpdateController: ObservableObject {
                     try? FileManager.default.removeItem(at: package)
                     throw error
                 }
-                message = release.isDiskImage ? "WacoをApplicationsへドラッグして更新してください。" : "インストーラの案内に沿って更新してください。"
-            } catch { message = "アップデートを開始できませんでした。\(error.localizedDescription)" }
+                statusText = {
+                    release.isDiskImage ? L("WacoをApplicationsへドラッグして更新してください。") : L("インストーラの案内に沿って更新してください。")
+                }
+            } catch { statusText = { L("アップデートを開始できませんでした。%@", error.localizedDescription) } }
         }
     }
 }
@@ -189,8 +192,8 @@ enum UpdateInstallError: LocalizedError {
     case captureInProgress, installerUnavailable
     var errorDescription: String? {
         switch self {
-        case .captureInProgress: return "撮影・録画・スクロール結合を完了してから、もう一度お試しください。"
-        case .installerUnavailable: return "macOSのインストーラを開けませんでした。"
+        case .captureInProgress: return L("撮影・録画・スクロール結合を完了してから、もう一度お試しください。")
+        case .installerUnavailable: return L("macOSのインストーラを開けませんでした。")
         }
     }
 }

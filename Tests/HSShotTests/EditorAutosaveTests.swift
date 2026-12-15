@@ -181,7 +181,7 @@ final class EditorAutosaveTests: XCTestCase {
 
         await fulfillment(of: [failed], timeout: 2)
 
-        XCTAssertTrue(document.autosaveStatus.contains("自動保存できません"), document.autosaveStatus)
+        XCTAssertTrue(document.autosaveStatus.hasPrefix(L("自動保存できません：%@", "")), document.autosaveStatus)
         XCTAssertEqual(document.state.padding, 24)
         shouldFail = false
         try controller.autosaveNow()

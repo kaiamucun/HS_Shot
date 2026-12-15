@@ -8,6 +8,7 @@ enum CapturePurpose { case standard, sharing, textRecognition }
 enum LibrarySection: String, CaseIterable {
     case home = "ホーム"
     case all = "すべてのキャプチャ", images = "スクリーンショット", videos = "画面録画", favorites = "お気に入り", settings = "設定"
+    var title: String { L(rawValue) }
     var icon: String {
         switch self {
         case .home: return "house.fill"
@@ -25,7 +26,7 @@ struct CaptureStorageError: LocalizedError {
     let underlyingError: Error
 
     var errorDescription: String? {
-        "ライブラリに保存できませんでした。撮影ファイルは次の場所に保持しています。\n\(recoveryURL.path)\n\(underlyingError.localizedDescription)"
+        L("ライブラリに保存できませんでした。撮影ファイルは次の場所に保持しています。\n%@\n%@", recoveryURL.path, underlyingError.localizedDescription)
     }
 }
 
@@ -100,7 +101,10 @@ struct CaptureStorageError: LocalizedError {
         }
     }
     var selected: CaptureItem? { library.items.first { $0.id == selectedID } }
-    var totalSize: String { ByteCountFormatter.string(fromByteCount: library.items.reduce(0) { $0 + $1.byteCount }, countStyle: .file) }
+    var totalSize: String {
+        library.items.reduce(Int64.zero) { $0 + $1.byteCount }
+            .formatted(.byteCount(style: .file).locale(AppLanguage.shared.locale))
+    }
 
     func capture(_ mode: CaptureMode, delay: Double? = nil, purpose: CapturePurpose = .standard) {
         guard !isBusy, !recorder.isRecording, !recorder.isFinishing, !scrollingActive else { return }
@@ -144,7 +148,7 @@ struct CaptureStorageError: LocalizedError {
             else {
                 if section == .home { section = .all }
                 showWorkspace()
-                notify("ライブラリに保存しました")
+                notify(L("ライブラリに保存しました"))
             }
         }
     }
@@ -153,7 +157,7 @@ struct CaptureStorageError: LocalizedError {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image, .movie]
         panel.allowsMultipleSelection = true
-        panel.prompt = "読み込む"
+        panel.prompt = L("読み込む")
         guard panel.runModal() == .OK else { return }
         importURLs(panel.urls)
     }
@@ -168,11 +172,11 @@ struct CaptureStorageError: LocalizedError {
 
     func pasteImage() {
         guard let data = readImageToImport(), let image = NSImage(data: data) else {
-            notify("コピー元と画像を確認できません。一時履歴ではパネルから編集できます。")
+            notify(L("コピー元と画像を確認できません。一時履歴ではパネルから編集できます。"))
             return
         }
         do {
-            let item = try library.add(image: image, title: "ペーストした画像")
+            let item = try library.add(image: image, title: L("ペーストした画像"))
             selectedID = item.id
             if section == .home { section = .all }
         }
@@ -202,7 +206,7 @@ struct CaptureStorageError: LocalizedError {
     // established autosave/completion path may create a library entry.
     func editCopiedImage(_ data: Data) throws {
         guard let image = NSImage(data: data) else { throw LibraryError.invalidImage }
-        let item = CaptureItem(id: UUID(), title: "コピーした画像", filename: "", kind: .image, createdAt: Date(),
+        let item = CaptureItem(id: UUID(), title: L("コピーした画像"), filename: "", kind: .image, createdAt: Date(),
                                width: Int(image.size.width), height: Int(image.size.height),
                                byteCount: Int64(data.count), isFavorite: false, isProtectedSource: true)
         let preview = QuickAccessPreviewState(item: item)
@@ -250,17 +254,17 @@ struct CaptureStorageError: LocalizedError {
         let project = try EditorProject(document: document, sourceTitle: sourceTitle)
         let saved: CaptureItem
         if let preview, preview.item.isDraft == true {
-            let draft = try library.saveDraft(image: image, project: project, title: "\(sourceTitle) — 編集中",
+            let draft = try library.saveDraft(image: image, project: project, title: L("%@ — 編集中", sourceTitle),
                                               replacing: preview.item.id, protectedSource: original.isProtectedSource == true)
             // If promotion fails, the latest saved draft remains recoverable and retryable.
             preview.replace(sourceID: preview.item.id, with: draft)
-            saved = try library.finalizeDraft(draft.id, title: "\(sourceTitle) — 編集済み")
+            saved = try library.finalizeDraft(draft.id, title: L("%@ — 編集済み", sourceTitle))
         } else {
-            saved = try library.add(image: image, project: project, title: "\(sourceTitle) — 編集済み")
+            saved = try library.add(image: image, project: project, title: L("%@ — 編集済み", sourceTitle))
         }
         selectedID = saved.id
         preview?.replace(sourceID: original.id, with: saved)
-        notify("編集した画像を保存しました")
+        notify(L("編集した画像を保存しました"))
         return saved
     }
 
@@ -269,7 +273,7 @@ struct CaptureStorageError: LocalizedError {
                             updating preview: QuickAccessPreviewState) throws -> CaptureItem {
         let current = preview.item
         let project = try EditorProject(document: document, sourceTitle: preview.sourceTitle, snapshot: document.autosaveSnapshot)
-        let draft = try library.saveDraft(image: image, project: project, title: "\(preview.sourceTitle) — 編集中",
+        let draft = try library.saveDraft(image: image, project: project, title: L("%@ — 編集中", preview.sourceTitle),
                                          replacing: current.isDraft == true ? current.id : nil,
                                          protectedSource: preview.originalItem.isProtectedSource == true)
         preview.replace(sourceID: current.id, with: draft)
@@ -286,7 +290,7 @@ struct CaptureStorageError: LocalizedError {
             pasteboard.clearContents(); pasteboard.writeObjects([library.url(for: item) as NSURL])
         }
         didCopy()
-        if feedback { notify("コピーしました") }
+        if feedback { notify(L("コピーしました")) }
     }
 
     func export(_ item: CaptureItem) {
@@ -294,7 +298,7 @@ struct CaptureStorageError: LocalizedError {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = item.title.replacingOccurrences(of: "/", with: "-") + "." + library.url(for: item).pathExtension
         panel.allowedContentTypes = item.kind == .image ? [.png] : [.mpeg4Movie, .quickTimeMovie]
-        panel.prompt = "書き出す"
+        panel.prompt = L("書き出す")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             // Autosave may rotate a draft's files while the save panel is open.
@@ -303,7 +307,7 @@ struct CaptureStorageError: LocalizedError {
             guard source.standardizedFileURL != url.standardizedFileURL else { return }
             // Atomic write preserves the old file if reading or writing fails.
             try Data(contentsOf: source).write(to: url, options: .atomic)
-            notify("書き出しました")
+            notify(L("書き出しました"))
         } catch { fail(error) }
     }
 
@@ -317,13 +321,13 @@ struct CaptureStorageError: LocalizedError {
     func reveal(_ item: CaptureItem) { NSWorkspace.shared.activateFileViewerSelecting([library.url(for: item)]) }
     func delete(_ item: CaptureItem) {
         if activeEditorPreviews.values.contains(where: { $0.item.id == item.id && $0.item.isDraft == true }) {
-            errorMessage = "この下書きは編集中です。編集画面を閉じるか「完了」を押してから削除してください。"
+            errorMessage = L("この下書きは編集中です。編集画面を閉じるか「完了」を押してから削除してください。")
             return
         }
         let alert = NSAlert()
-        alert.messageText = "このキャプチャを削除しますか？"
-        alert.informativeText = "ライブラリ内のファイルを削除します。書き出したファイルは残ります。"
-        alert.addButton(withTitle: "削除"); alert.addButton(withTitle: "キャンセル")
+        alert.messageText = L("このキャプチャを削除しますか？")
+        alert.informativeText = L("ライブラリ内のファイルを削除します。書き出したファイルは残ります。")
+        alert.addButton(withTitle: L("削除")); alert.addButton(withTitle: L("キャンセル"))
         alert.alertStyle = .warning
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         do {
@@ -341,7 +345,7 @@ struct CaptureStorageError: LocalizedError {
             do {
                 let text = try await ImageServices.recognizeText(in: image)
                 showWorkspace()
-                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { notify("文字を検出できませんでした"); return }
+                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { notify(L("文字を検出できませんでした")); return }
                 showRecognizedText(text)
             } catch { fail(error); showWorkspace() }
         }
@@ -367,10 +371,10 @@ struct CaptureStorageError: LocalizedError {
         Task {
             do {
                 if let url = try await recorder.stop() {
-                    let item = try storeCapturedFile(url, title: "画面録画 \(Self.captureTitle())")
+                    let item = try storeCapturedFile(url, title: L("画面録画 %@", Self.captureTitle()))
                     selectedID = item.id
                     if section == .home { section = .videos }
-                    closeActivityPanels(); showWorkspace(); notify("録画を保存しました")
+                    closeActivityPanels(); showWorkspace(); notify(L("録画を保存しました"))
                 }
             } catch { closeActivityPanels(); fail(error); showWorkspace() }
         }
@@ -430,7 +434,7 @@ struct CaptureStorageError: LocalizedError {
         Task {
             do {
                 let image = try await Task.detached(priority: .userInitiated) { try ImageServices.stitch(frames) }.value
-                let item = try library.add(image: image, title: "スクロールキャプチャ \(Self.captureTitle())")
+                let item = try library.add(image: image, title: L("スクロールキャプチャ %@", Self.captureTitle()))
                 clearScrollSession()
                 closeActivityPanels(); showWorkspace()
                 selectedID = item.id; edit(item)

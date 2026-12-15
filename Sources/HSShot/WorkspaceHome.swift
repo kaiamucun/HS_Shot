@@ -19,11 +19,11 @@ struct WorkspaceNavigation: View {
             }.padding(.horizontal, 8).frame(height: 84)
 
             navigation(.home)
-            group("クリップボード")
+            group(L("クリップボード"))
             panelLinks([.history, .snippets, .recent])
-            group("編集ツール")
+            group(L("編集ツール"))
             panelLinks([.editor, .tools])
-            group("撮影ライブラリ")
+            group(L("撮影ライブラリ"))
             ForEach([LibrarySection.all, .images, .videos, .favorites], id: \.self) { section in
                 navigation(section, detail: String(count(section)))
             }
@@ -51,7 +51,7 @@ struct WorkspaceNavigation: View {
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: section.icon).frame(width: 18)
-                Text(section.rawValue).fontWeight(active ? .semibold : .regular)
+                Text(section.title).fontWeight(active ? .semibold : .regular)
                     .lineLimit(1).minimumScaleFactor(0.86)
                 Spacer()
                 if let detail { Text(detail).font(.system(size: 11)).monospacedDigit().foregroundStyle(ShotTheme.muted) }
@@ -68,7 +68,7 @@ struct WorkspaceNavigation: View {
                 Button { model.openPastePanel(tab) } label: {
                     HStack(spacing: 10) {
                         Image(systemName: tab.icon).frame(width: 18)
-                        Text(tab.rawValue)
+                        Text(tab.title).lineLimit(1).minimumScaleFactor(0.85)
                         Spacer()
                         Image(systemName: "arrow.up.right").font(.system(size: 10)).foregroundStyle(ShotTheme.muted)
                     }.padding(.horizontal, 11).frame(height: 35).contentShape(Rectangle())
@@ -100,22 +100,22 @@ struct WorkspaceHome: View {
                                        compact: compact, open: model.openPastePanel)
                     VStack(spacing: 11) {
                         HStack {
-                            Text("編集ツール").font(.system(size: 16, weight: .semibold))
+                            Text(L("編集ツール")).font(.system(size: 16, weight: .semibold))
                             Spacer()
                             Button(action: paste.resume) {
-                                Label("編集を再開", systemImage: "arrow.counterclockwise")
+                                Label(L("編集を再開"), systemImage: "arrow.counterclockwise")
                             }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(DeskInk.blue)
                         }
                         HStack(spacing: 0) {
-                            tool("テキスト編集", "検索と置換・部分コピー", "text.cursor", DeskInk.plum) {
+                            tool(L("テキスト編集"), L("検索と置換・部分コピー"), "text.cursor", DeskInk.plum) {
                                 model.openPastePanel(.editor)
                             }
                             Divider().padding(.vertical, 16)
-                            tool("画像を読み込む", "注釈・切り抜き・モザイク", "photo.badge.plus", DeskInk.blue) {
+                            tool(L("画像を読み込む"), L("注釈・切り抜き・モザイク"), "photo.badge.plus", DeskInk.blue) {
                                 model.importFiles()
                             }
                             Divider().padding(.vertical, 16)
-                            tool("スポイト", "画面の色を取得・変換", "eyedropper", DeskInk.teal, action: paste.pickColor)
+                            tool(L("スポイト"), L("画面の色を取得・変換"), "eyedropper", DeskInk.teal, action: paste.pickColor)
                         }
                         .frame(height: compact ? 73 : 86)
                         .workspaceSurface()
@@ -145,7 +145,7 @@ private struct DeskCaption: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title).font(.system(size: 14, weight: .semibold))
             Text(subtitle).font(.system(size: 11)).foregroundStyle(ShotTheme.muted)
-        }.lineLimit(1)
+        }.lineLimit(1).minimumScaleFactor(0.88)
     }
 }
 
@@ -182,10 +182,10 @@ private struct WorkspaceClipboard: View {
     var body: some View {
         VStack(spacing: 11) {
             HStack {
-                Text("クリップボード").font(.system(size: 16, weight: .semibold))
+                Text(L("クリップボード")).font(.system(size: 16, weight: .semibold))
                 Spacer()
                 Button { open(.settings) } label: {
-                    Label("保存とショートカットの設定", systemImage: "slider.horizontal.3")
+                    Label(L("保存とショートカットの設定"), systemImage: "slider.horizontal.3")
                 }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(DeskInk.blue)
             }
             HStack(spacing: 16) {
@@ -194,11 +194,11 @@ private struct WorkspaceClipboard: View {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack(spacing: 9) {
-                                    Text(store.temporary ? "一時履歴" : "コピー履歴")
-                                        .font(.system(size: 23, weight: .bold))
+                                    Text(store.temporary ? L("一時履歴") : L("コピー履歴"))
+                                        .font(.system(size: 23, weight: .bold)).lineLimit(1).minimumScaleFactor(0.76)
                                     Image(systemName: "arrow.up.right").font(.system(size: 16, weight: .semibold))
                                 }
-                                Text(store.temporary ? "通常の履歴や定型文は非表示です。" : "文章や画像を検索して貼り付け")
+                                Text(store.temporary ? L("通常の履歴や定型文は非表示です。") : L("文章や画像を検索して貼り付け"))
                                     .font(.system(size: 12)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer(minLength: 0)
@@ -208,19 +208,19 @@ private struct WorkspaceClipboard: View {
                             .foregroundStyle(.white).contentShape(Rectangle())
                     }.buttonStyle(.plain)
                     HStack(spacing: 10) {
-                        Toggle("自動収集", isOn: Binding(get: { store.enabled }, set: { on in
+                        Toggle(L("自動収集"), isOn: Binding(get: { store.enabled }, set: { on in
                             if on { confirm = true } else { store.enabled = false }
                         })).toggleStyle(.switch).controlSize(.small).tint(DeskInk.teal)
-                        Text(store.enabled ? "オン" : "オフ").font(.system(size: 11, weight: .medium))
+                        Text(store.enabled ? L("オン") : L("オフ")).font(.system(size: 11, weight: .medium))
                         Spacer(minLength: 0)
                         if store.errorMessage != nil {
-                            Button("保存状態を確認") { open(.settings) }.buttonStyle(.link)
+                            Button(L("保存状態を確認")) { open(.settings) }.buttonStyle(.link)
                         } else if let historyKey {
                             Text(historyKey).font(.system(size: 13, weight: .semibold, design: .rounded))
                         } else if !store.enabled {
-                            Text("オンにすると次のコピーから記録").font(.system(size: 11))
+                            Text(L("オンにすると次のコピーから記録")).font(.system(size: 11))
                         } else {
-                            Text(store.temporary ? "終了時に消去" : "このMacに暗号化して保存").font(.system(size: 11))
+                            Text(store.temporary ? L("終了時に消去") : L("このMacに暗号化して保存")).font(.system(size: 11))
                         }
                     }.padding(.horizontal, 19).frame(height: compact ? 43 : 49)
                         .background(ShotTheme.accentSoft)
@@ -229,27 +229,27 @@ private struct WorkspaceClipboard: View {
                 .background(DeskInk.blue).clipShape(RoundedRectangle(cornerRadius: 13))
                 if store.temporary {
                     VStack(alignment: .leading, spacing: 10) {
-                        Label("一時履歴を使用中", systemImage: "eye.slash").font(.headline)
-                        Text("スニペットと最近のファイルは、一時履歴を終了すると使えます。")
+                        Label(L("一時履歴を使用中"), systemImage: "eye.slash").font(.headline)
+                        Text(L("スニペットと最近のファイルは、一時履歴を終了すると使えます。"))
                             .font(.callout).foregroundStyle(ShotTheme.muted)
-                        Button("一時履歴の設定を開く") { open(.settings) }
+                        Button(L("一時履歴の設定を開く")) { open(.settings) }
                     }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).workspaceSurface()
                 } else {
                     VStack(spacing: 0) {
-                        action(.snippets, "定型文・プロンプト・画像を登録", "text.badge.plus", DeskInk.teal)
+                        action(.snippets, L("定型文・プロンプト・画像を登録"), "text.badge.plus", DeskInk.teal)
                         Divider().padding(.horizontal, 19)
-                        action(.recent, "ダウンロードなどの登録先から貼り付け", "folder.fill", DeskInk.plum)
+                        action(.recent, L("ダウンロードなどの登録先から貼り付け"), "folder.fill", DeskInk.plum)
                     }.frame(maxWidth: .infinity).workspaceSurface()
                 }
             }.frame(height: compact ? 162 : 192)
-        }.alert("コピー履歴の自動収集をオンにしますか？", isPresented: $confirm) {
-            Button("キャンセル", role: .cancel) {}
-            Button("除外アプリを設定…") { open(.settings) }
-            Button("オンにする") { store.enabled = true }
+        }.alert(L("コピー履歴の自動収集をオンにしますか？"), isPresented: $confirm) {
+            Button(L("キャンセル"), role: .cancel) {}
+            Button(L("除外アプリを設定…")) { open(.settings) }
+            Button(L("オンにする")) { store.enabled = true }
         } message: {
             Text(store.temporary
-                ? "次のコピーから一時履歴に記録します。一時履歴を終了すると、通常の履歴への自動収集が続きます。"
-                : "次のコピーから文章・画像・ファイルの場所などをこのMacに暗号化して保存します。機密情報を扱うアプリは、先に除外してください。")
+                ? L("次のコピーから一時履歴に記録します。一時履歴を終了すると、通常の履歴への自動収集が続きます。")
+                : L("次のコピーから文章・画像・ファイルの場所などをこのMacに暗号化して保存します。機密情報を扱うアプリは、先に除外してください。"))
         }
     }
 
@@ -258,7 +258,7 @@ private struct WorkspaceClipboard: View {
             HStack(spacing: 14) {
                 Image(systemName: icon).font(.system(size: 21, weight: .medium)).foregroundStyle(color)
                     .frame(width: 43, height: 43).background(color.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-                DeskCaption(title: tab.rawValue, subtitle: subtitle)
+                DeskCaption(title: tab.title, subtitle: subtitle)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.system(size: 12, weight: .medium)).foregroundStyle(ShotTheme.muted)
             }.padding(.horizontal, 19).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
@@ -273,37 +273,37 @@ struct WorkspaceCapture: View {
     var body: some View {
         VStack(spacing: 11) {
             HStack {
-                Text("撮影と録画").font(.system(size: 16, weight: .semibold))
+                Text(L("撮影と録画")).font(.system(size: 16, weight: .semibold))
                 if model.isBusy { ProgressView().controlSize(.small) }
                 Spacer()
                 Menu {
-                    Button("遅延なし") { model.captureDelay = 0 }
+                    Button(L("遅延なし")) { model.captureDelay = 0 }
                     ForEach([3, 5, 10], id: \.self) { seconds in
-                        Button("\(seconds)秒後に撮影") { model.captureDelay = Double(seconds) }
+                        Button(L("%@秒後に撮影", String(seconds))) { model.captureDelay = Double(seconds) }
                     }
                 } label: {
-                    Label(model.captureDelay == 0 ? "タイマーなし" : "\(Int(model.captureDelay))秒タイマー", systemImage: "timer")
+                    Label(model.captureDelay == 0 ? L("タイマーなし") : L("%@秒タイマー", String(Int(model.captureDelay))), systemImage: "timer")
                 }.menuStyle(.borderlessButton).fixedSize().font(.system(size: 12))
             }
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    capture("範囲を選択", "viewfinder", "2") { model.capture(.area) }
-                    capture("ウィンドウ", "macwindow", "7") { model.capture(.window) }
-                    capture("画面全体", "display", "6") { model.capture(.fullScreen) }
-                    capture("画面を録画", "record.circle", "9") { model.startRecording() }
+                    capture(L("範囲を選択"), "viewfinder", "2") { model.capture(.area) }
+                    capture(L("ウィンドウ"), "macwindow", "7") { model.capture(.window) }
+                    capture(L("画面全体"), "display", "6") { model.capture(.fullScreen) }
+                    capture(L("画面を録画"), "record.circle", "9") { model.startRecording() }
                 }.frame(height: compact ? 79 : 94)
                 Divider()
                 HStack(spacing: 20) {
                     Menu {
-                        Button("範囲を選択") { model.capture(.area, purpose: .sharing) }
-                        Button("ウィンドウ") { model.capture(.window, purpose: .sharing) }
-                        Button("画面全体") { model.capture(.fullScreen, purpose: .sharing) }
-                    } label: { Label("共有用に撮影", systemImage: "square.and.arrow.up") }
+                        Button(L("範囲を選択")) { model.capture(.area, purpose: .sharing) }
+                        Button(L("ウィンドウ")) { model.capture(.window, purpose: .sharing) }
+                        Button(L("画面全体")) { model.capture(.fullScreen, purpose: .sharing) }
+                    } label: { Label(L("共有用に撮影"), systemImage: "square.and.arrow.up") }
                         .menuStyle(.borderlessButton).fixedSize()
-                        .help("撮影時の自動コピーを保留し、編集画面を開きます")
-                    Button { model.capture(.area, purpose: .textRecognition) } label: { Label("テキストを認識", systemImage: "text.viewfinder") }
-                    Button { model.startScrolling() } label: { Label("スクロール結合", systemImage: "rectangle.expand.vertical") }
-                    Button { model.pasteImage() } label: { Label("画像をペースト", systemImage: "clipboard") }
+                        .help(L("撮影時の自動コピーを保留し、編集画面を開きます"))
+                    Button { model.capture(.area, purpose: .textRecognition) } label: { Label(L("テキストを認識"), systemImage: "text.viewfinder") }
+                    Button { model.startScrolling() } label: { Label(L("スクロール結合"), systemImage: "rectangle.expand.vertical") }
+                    Button { model.pasteImage() } label: { Label(L("画像をペースト"), systemImage: "clipboard") }
                 }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(ShotTheme.text)
                     .frame(maxWidth: .infinity).frame(height: compact ? 42 : 48)
                     .background(ShotTheme.sidebar.opacity(0.43))

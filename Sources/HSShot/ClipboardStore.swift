@@ -6,7 +6,8 @@ import Combine
     typealias ImageDecoder = @Sendable (Data) async -> ClipItem?
 
     @Published private(set) var items: [ClipItem] = []
-    @Published var errorMessage: String?
+    @Published var errorDetails: (() -> String)?
+    var errorMessage: String? { errorDetails?() }
     @Published var enabled = false {
         didSet {
             guard running, enabled != oldValue else { return }
@@ -126,7 +127,7 @@ import Combine
         failedOCR.removeAll()
         items = []
         available = false
-        errorMessage = nil
+        errorDetails = nil
         do {
             // Entering temporary mode unloads the entire normal collection.
             // No temporary object, even a pin or OCR result, goes to disk.
@@ -136,7 +137,7 @@ import Combine
             scheduleOCR()
         } catch {
             // Never overwrite an inaccessible archive with a new empty history.
-            errorMessage = "コピー履歴を開けません。記録を停止しました。" + error.localizedDescription
+            errorDetails = { L("コピー履歴を開けません。記録を停止しました。%@", error.localizedDescription) }
         }
         resetMonitoring()
     }
@@ -220,7 +221,7 @@ import Combine
             return
         }
         if #available(macOS 15.4, *), board.accessBehavior == .alwaysDeny {
-            errorMessage = "クリップボードへのアクセスが拒否されています。システム設定で許可してください。"
+            errorDetails = { L("クリップボードへのアクセスが拒否されています。システム設定で許可してください。") }
             ignoredCount = count
             return
         }
@@ -240,7 +241,7 @@ import Combine
             // image too, so a burst of large TIFFs cannot grow without bound.
             guard pendingImages.count < 8,
                   pendingImages.reduce(data.count, { $0 + $1.data.count }) <= 128 * 1024 * 1024 else {
-                errorMessage = "処理中の画像が多いため、今回の画像は記録できませんでした。"
+                errorDetails = { L("処理中の画像が多いため、今回の画像は記録できませんでした。") }
                 return
             }
             pendingImages.append(PendingImage(data: data, date: Date(), source: source))
@@ -267,7 +268,7 @@ import Combine
     func insert(_ item: ClipItem) {
         guard running, available, temporary || !item.temporary else { return }
         guard item.storageSize <= 16 * 1024 * 1024 else {
-            errorMessage = "16 MBを超える項目は履歴に保存できません。"
+            errorDetails = { L("16 MBを超える項目は履歴に保存できません。") }
             return
         }
         var next = items
@@ -290,7 +291,7 @@ import Combine
         next[index].pinned.toggle()
         let pins = next.filter(\.pinned)
         guard pins.count <= 100, pins.reduce(0, { $0 + $1.storageSize }) <= 96 * 1024 * 1024 else {
-            errorMessage = "ピン留めは100件、合計96 MBまでです。"
+            errorDetails = { L("ピン留めは100件、合計96 MBまでです。") }
             return
         }
         commit(retained(next))
@@ -329,14 +330,14 @@ import Combine
         guard running, available else { return false }
         do {
             if !temporary, let error = try archive.save(next, replacing: items) {
-                errorMessage = "不要な暗号化ファイルの削除に失敗しました。" + error.localizedDescription
+                errorDetails = { L("不要な暗号化ファイルの削除に失敗しました。%@", error.localizedDescription) }
             }
             items = next
             failedOCR.formIntersection(next.map(\.id))
             scheduleOCR()
             return true
         } catch {
-            errorMessage = "コピー履歴を保存できません。" + error.localizedDescription
+            errorDetails = { L("コピー履歴を保存できません。%@", error.localizedDescription) }
             return false
         }
     }

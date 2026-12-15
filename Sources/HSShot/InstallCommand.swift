@@ -16,15 +16,15 @@ struct InstallCommand {
             guard updateVersion.wholeMatch(of: #/(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}/#) != nil else { return nil }
             source = path
             options = "--version " + updateVersion
-            instruction = "Wacoを終了し、ターミナルで実行すると、公式のZIPを照合してv\(updateVersion)に更新します。"
+            instruction = L("Wacoを終了し、ターミナルで実行すると、公式のZIPを照合してv%@に更新します。", updateVersion)
         } else if app.deletingLastPathComponent().lastPathComponent == "Applications" {
             source = "/Volumes/Waco/Waco.app"
             options = "--local"
-            instruction = "インストールするDMGを1つだけ開き、Wacoを終了してからターミナルで実行します。"
+            instruction = L("インストールするDMGを1つだけ開き、Wacoを終了してからターミナルで実行します。")
         } else {
             source = path
             options = "--local"
-            instruction = "このアプリを今の場所に残し、Wacoを終了してからターミナルで実行します。"
+            instruction = L("このアプリを今の場所に残し、Wacoを終了してからターミナルで実行します。")
         }
         let script = (source + "/Contents/Resources/install.sh").replacingOccurrences(of: "'", with: "'\\''")
         text = "/bin/zsh -f '\(script)' " + options
@@ -38,22 +38,22 @@ struct InstallCommandView: View {
     @State private var copyFailed = false
 
     var body: some View {
-        DisclosureGroup("コマンドでインストール・更新", isExpanded: $expanded) {
+        DisclosureGroup(L("コマンドでインストール・更新"), isExpanded: $expanded) {
             VStack(alignment: .leading, spacing: 9) {
-                Text(command.instruction + " インストール先は /Applications です。")
+                Text(command.instruction + L(" インストール先は /Applications です。"))
                     .foregroundStyle(ShotTheme.muted).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 12) {
                     Text(command.text).font(.system(size: 11, design: .monospaced))
                         .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("コマンドをコピー") {
+                    Button(L("コマンドをコピー")) {
                         let board = NSPasteboard.general
                         board.clearContents()
                         copyFailed = !board.setString(command.text, forType: .string)
                         if !copyFailed { copied() }
                     }
                 }.padding(12).background(ShotTheme.background, in: RoundedRectangle(cornerRadius: 8))
-                if copyFailed { Text("コピーできませんでした。コマンドを選択してコピーしてください。") }
+                if copyFailed { Text(L("コピーできませんでした。コマンドを選択してコピーしてください。")) }
             }.padding(.top, 6)
         }
     }

@@ -2,14 +2,13 @@ import AppKit
 import SwiftUI
 
 struct ShotMascot: View {
-    static let name = "わんころ"
+    static var name: String { L("わんころ") }
     enum Placement { case sidebar, library }
     let placement: Placement
 
     // The signed app carries the PNG directly. SwiftPM supplies a separate resource bundle.
     static let artwork: NSImage? = {
-        let bundle = Bundle.main.bundleURL.pathExtension == "app" ? Bundle.main : Bundle.module
-        return bundle.url(forResource: "ShotMascot", withExtension: "png").flatMap(NSImage.init(contentsOf:))
+        WacoStrings.bundle.url(forResource: "ShotMascot", withExtension: "png").flatMap(NSImage.init(contentsOf:))
     }()
 
     var body: some View {
@@ -33,8 +32,8 @@ struct ShotMascot: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Wacoのマスコット、\(Self.name)")
-        .help("Wacoのマスコット「\(Self.name)」")
+        .accessibilityLabel(L("Wacoのマスコット、%@", Self.name))
+        .help(L("Wacoのマスコット「%@」", Self.name))
     }
 }
 

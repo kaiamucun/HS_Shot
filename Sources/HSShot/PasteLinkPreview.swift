@@ -180,18 +180,18 @@ struct PasteLinkPreview: View {
                 if url != nil, let summary = metadata?.summary {
                     Text(verbatim: summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 } else if url != nil && failed {
-                    Text("ページ情報を取得できませんでした").font(.caption).foregroundStyle(.secondary)
+                    Text(L("ページ情報を取得できませんでした")).font(.caption).foregroundStyle(.secondary)
                 } else if !enabled && link.previewURL(enabled: true, temporary: store.temporary || item.temporary,
                                                       visible: controller.historyVisible) != nil {
-                    Text("自動プレビューは設定でオンにできます").font(.caption).foregroundStyle(.secondary)
+                    Text(L("自動プレビューは設定でオンにできます")).font(.caption).foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 0)
             if url != nil && metadata == nil && !failed { ProgressView().controlSize(.small) }
-            Button("ブラウザで開く") {
+            Button(L("ブラウザで開く")) {
                 guard current else { return }
-                if !NSWorkspace.shared.open(link.url) { controller.message = "URLを開けませんでした。" }
-            }.keyboardShortcut("r").controlSize(.small).help("ブラウザで開く ⌘R")
+                if !NSWorkspace.shared.open(link.url) { controller.notice = { L("URLを開けませんでした。") } }
+            }.keyboardShortcut("r").controlSize(.small).help(L("ブラウザで開く ⌘R"))
         }
         .padding(10).background(ShotTheme.background, in: RoundedRectangle(cornerRadius: 8))
         .task(id: url) {

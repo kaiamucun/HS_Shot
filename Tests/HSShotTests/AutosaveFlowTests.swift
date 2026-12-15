@@ -58,7 +58,7 @@ final class AutosaveFlowTests: XCTestCase {
                                                            document: restored, updating: restartedPreview)
         XCTAssertEqual(completed.id, first.id)
         XCTAssertNotEqual(completed.isDraft, true)
-        XCTAssertEqual(completed.title, "撮影した画像 — 編集済み")
+        XCTAssertEqual(completed.title, L("%@ — 編集済み", original.title))
         XCTAssertEqual(restartedPreview.item, completed)
         XCTAssertEqual(restartedModel.selectedID, completed.id)
         XCTAssertEqual(restartedLibrary.items.count, 2)

@@ -25,6 +25,7 @@ struct WorkspaceView: View {
                     }
                 }
             }
+            .environment(\.locale, AppLanguage.shared.locale)
     }
 
     private var workspace: some View {
@@ -69,9 +70,9 @@ struct WorkspaceView: View {
             return true
         }
         .overlay { if dropTarget { RoundedRectangle(cornerRadius: 12).stroke(ShotTheme.accent, lineWidth: 3).padding(4).allowsHitTesting(false) } }
-        .alert("操作を完了できませんでした", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
-            Button("閉じる", role: .cancel) { model.errorMessage = nil }
-            Button("画面収録の設定") { model.openScreenSettings(); model.errorMessage = nil }
+        .alert(L("操作を完了できませんでした"), isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
+            Button(L("閉じる"), role: .cancel) { model.errorMessage = nil }
+            Button(L("画面収録の設定")) { model.openScreenSettings(); model.errorMessage = nil }
         } message: { Text(model.errorMessage ?? "") }
     }
 
@@ -79,25 +80,27 @@ struct WorkspaceView: View {
         HStack(spacing: 18) {
             HStack(spacing: 10) {
                 WacoIcon(side: 28)
-                Text(model.section.rawValue)
+                Text(model.section.title)
                     .font(.system(size: 22, weight: .bold)).tracking(-0.5)
                     .accessibilityAddTraits(.isHeader)
             }
             Spacer()
             if model.section == .home {
-                Button(action: tutorial.replay) { Label("使い方を見る", systemImage: "book") }
+                LanguageMenu()
                 Divider().frame(height: 15)
-                Button { model.section = .settings } label: { Label("設定", systemImage: "gearshape") }
+                Button(action: tutorial.replay) { Label(L("使い方を見る"), systemImage: "book") }
+                Divider().frame(height: 15)
+                Button { model.section = .settings } label: { Label(L("設定"), systemImage: "gearshape") }
             } else if model.section != .settings {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(ShotTheme.muted)
-                    TextField("名前・画像内の文字で検索", text: $model.search).textFieldStyle(.plain)
+                    TextField(L("名前・画像内の文字で検索"), text: $model.search).textFieldStyle(.plain)
                     if !model.search.isEmpty {
                         Button { model.search = "" } label: { Image(systemName: "xmark.circle.fill") }
-                            .accessibilityLabel("検索をクリア")
+                            .accessibilityLabel(L("検索をクリア"))
                     }
                 }.padding(9).frame(width: 240).background(ShotTheme.background, in: RoundedRectangle(cornerRadius: 7))
-                Button { model.importFiles() } label: { Label("読み込む", systemImage: "square.and.arrow.down") }
+                Button { model.importFiles() } label: { Label(L("読み込む"), systemImage: "square.and.arrow.down") }
             }
         }.buttonStyle(.plain).font(.system(size: 12, weight: .medium))
             .padding(.horizontal, 28).frame(height: 66).background(ShotTheme.panel)
@@ -108,16 +111,16 @@ struct WorkspaceView: View {
             VStack(alignment: .leading, spacing: 25) {
                 if model.search.isEmpty && model.section == .all { WorkspaceCapture(model: model, compact: true) }
                 HStack {
-                    Text(model.search.isEmpty ? "最近のキャプチャ" : "検索結果").font(.system(size: 14, weight: .semibold))
+                    Text(model.search.isEmpty ? L("最近のキャプチャ") : L("検索結果")).font(.system(size: 14, weight: .semibold))
                     Text("\(model.filteredItems.count)").font(.system(size: 10, weight: .medium, design: .monospaced)).foregroundStyle(ShotTheme.muted)
                         .padding(.horizontal, 7).padding(.vertical, 3).background(ShotTheme.panel, in: Capsule())
                     if readingSearchText && !model.filteredItems.isEmpty {
                         ProgressView().controlSize(.small)
-                        Text("画像の文字を読み取り中…").font(.system(size: 10)).foregroundStyle(ShotTheme.muted)
+                        Text(L("画像の文字を読み取り中…")).font(.system(size: 10)).foregroundStyle(ShotTheme.muted)
                     }
                     Spacer()
                     Image(systemName: "square.grid.2x2.fill").font(.system(size: 11)).foregroundStyle(ShotTheme.accent)
-                    Text("新しい順").font(.system(size: 10)).foregroundStyle(ShotTheme.muted)
+                    Text(L("新しい順")).font(.system(size: 10)).foregroundStyle(ShotTheme.muted)
                 }
                 if model.filteredItems.isEmpty { emptyState }
                 else {
@@ -146,13 +149,13 @@ struct WorkspaceView: View {
     private var emptyState: some View {
         VStack(spacing: 15) {
             ShotMascot(placement: .library)
-            Text(readingSearchText ? "画像の文字を読み取り中…" : (model.search.isEmpty ? "最初の1枚を、ここから。" : "一致するキャプチャがありません"))
+            Text(readingSearchText ? L("画像の文字を読み取り中…") : (model.search.isEmpty ? L("最初の1枚を、ここから。") : L("一致するキャプチャがありません")))
                 .font(.system(size: 17, weight: .medium))
-            Text(readingSearchText ? "一致する画像が見つかると、ここに表示されます。" : (model.search.isEmpty ? "撮影した画像や動画がここに並びます。\n画像ファイルのドラッグ＆ドロップでも追加できます。" : "別のキーワードを試してください。"))
+            Text(readingSearchText ? L("一致する画像が見つかると、ここに表示されます。") : (model.search.isEmpty ? L("撮影した画像や動画がここに並びます。\n画像ファイルのドラッグ＆ドロップでも追加できます。") : L("別のキーワードを試してください。")))
                 .font(.system(size: 11)).lineSpacing(5).foregroundStyle(ShotTheme.muted).multilineTextAlignment(.center)
             if model.search.isEmpty {
                 Button { model.capture(.area) } label: {
-                    HStack(spacing: 10) { Text("範囲を選んで撮影"); Image(systemName: "arrow.up.right") }
+                    HStack(spacing: 10) { Text(L("範囲を選んで撮影")); Image(systemName: "arrow.up.right") }
                         .font(.system(size: 11, weight: .semibold)).foregroundStyle(ShotTheme.accent)
                         .padding(.horizontal, 17).padding(.vertical, 10).background(ShotTheme.accent.opacity(0.07), in: Capsule())
                 }.buttonStyle(.plain).padding(.top, 5)
@@ -163,9 +166,9 @@ struct WorkspaceView: View {
 
     private var footer: some View {
         HStack(spacing: 8) {
-            Label("撮影ライブラリ  \(model.totalSize)", systemImage: "internaldrive")
+            Label(L("撮影ライブラリ  %@", model.totalSize), systemImage: "internaldrive")
             Spacer()
-            Text("メニューバーからコピー履歴や撮影を開けます")
+            Text(L("メニューバーからコピー履歴や撮影を開けます"))
         }.font(.system(size: 11)).foregroundStyle(ShotTheme.muted)
             .padding(.horizontal, 28).frame(height: 32)
             .background(ShotTheme.sidebar.opacity(0.55))
@@ -177,41 +180,41 @@ struct WorkspaceView: View {
             HStack {
                 Text(item.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
                 if item.isDraft == true {
-                    Text("自動保存").font(.system(size: 9, weight: .medium)).foregroundStyle(ShotTheme.accent)
+                    Text(L("自動保存")).font(.system(size: 9, weight: .medium)).foregroundStyle(ShotTheme.accent)
                 }
             }
             Spacer()
             if item.kind == .image {
-                Button { model.edit(item) } label: { Label("編集", systemImage: "pencil.tip.crop.circle") }
+                Button { model.edit(item) } label: { Label(L("編集"), systemImage: "pencil.tip.crop.circle") }
                 if item.isProtectedSource != true {
                     Button { model.recognize(item) } label: { Label("OCR", systemImage: "text.viewfinder") }
-                    Button { model.pin(item) } label: { Image(systemName: "pin") }.help("最前面にピン留め")
+                    Button { model.pin(item) } label: { Image(systemName: "pin") }.help(L("最前面にピン留め"))
                 }
-            } else { Button("再生") { model.edit(item) } }
+            } else { Button(L("再生")) { model.edit(item) } }
             if item.isProtectedSource != true {
-                Button { model.copy(item) } label: { Image(systemName: "doc.on.doc") }.help("コピー")
-                Button { model.export(item) } label: { Label("書き出す", systemImage: "square.and.arrow.up") }
+                Button { model.copy(item) } label: { Image(systemName: "doc.on.doc") }.help(L("コピー"))
+                Button { model.export(item) } label: { Label(L("書き出す"), systemImage: "square.and.arrow.up") }
             }
-            Button { model.favorite(item) } label: { Image(systemName: item.isFavorite ? "star.fill" : "star") }.help("お気に入り")
+            Button { model.favorite(item) } label: { Image(systemName: item.isFavorite ? "star.fill" : "star") }.help(L("お気に入り"))
         }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(ShotTheme.accent)
             .padding(16).background(ShotTheme.panel, in: RoundedRectangle(cornerRadius: 10))
     }
 
     @ViewBuilder private func itemMenu(_ item: CaptureItem) -> some View {
-        Button(item.kind == .image ? "注釈を追加・編集" : "動画を再生") { model.edit(item) }
+        Button(item.kind == .image ? L("注釈を追加・編集") : L("動画を再生")) { model.edit(item) }
         if item.isProtectedSource != true {
-            Button("コピー") { model.copy(item) }
-            Button("書き出す…") { model.export(item) }
+            Button(L("コピー")) { model.copy(item) }
+            Button(L("書き出す…")) { model.export(item) }
             if item.kind == .image {
-                Button("テキストを認識") { model.recognize(item) }
-                Button("最前面にピン留め") { model.pin(item) }
+                Button(L("テキストを認識")) { model.recognize(item) }
+                Button(L("最前面にピン留め")) { model.pin(item) }
             }
         }
         Divider()
-        Button(item.isFavorite ? "お気に入りから削除" : "お気に入りに追加") { model.favorite(item) }
-        Button("Finderに表示") { model.reveal(item) }
+        Button(item.isFavorite ? L("お気に入りから削除") : L("お気に入りに追加")) { model.favorite(item) }
+        Button(L("Finderに表示")) { model.reveal(item) }
         Divider()
-        Button("削除…", role: .destructive) { model.delete(item) }
+        Button(L("削除…"), role: .destructive) { model.delete(item) }
     }
 
 }
@@ -226,7 +229,7 @@ private struct CaptureCard: View {
             ZStack(alignment: .bottomTrailing) {
                 RoundedRectangle(cornerRadius: 9).fill(ShotTheme.canvas)
                 if item.isProtectedSource == true {
-                    Label("編集画面で確認", systemImage: "lock.fill").foregroundStyle(ShotTheme.muted)
+                    Label(L("編集画面で確認"), systemImage: "lock.fill").foregroundStyle(ShotTheme.muted)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 else if let thumbnail { Image(nsImage: thumbnail).resizable().scaledToFit().padding(12) }
@@ -259,57 +262,67 @@ struct SettingsView: View {
     @ObservedObject var model: AppModel
     let version: String
     let replayTutorial: () -> Void
+    @Bindable private var language = AppLanguage.shared
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 25) {
-                settingsGroup("ソフトウェアアップデート", icon: "arrow.triangle.2.circlepath") {
+                settingsGroup(L("表示言語"), icon: "globe") {
+                    Picker(L("表示言語"), selection: $language.selection) {
+                        ForEach(AppLanguage.Selection.allCases, id: \.self) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    .labelsHidden().pickerStyle(.segmented).controlSize(.regular)
+                    .fixedSize()
+                }
+                settingsGroup(L("ソフトウェアアップデート"), icon: "arrow.triangle.2.circlepath") {
                     UpdateSettings(updates: model.updates, version: version) {
                         model.didCopy()
-                        model.notify("コマンドをコピーしました")
+                        model.notify(L("コマンドをコピーしました"))
                     }
                 }
-                settingsGroup("チュートリアル", icon: "book") {
+                settingsGroup(L("チュートリアル"), icon: "book") {
                     HStack {
-                        Text("\(ShotMascot.name)と一緒に、コピー履歴・定型文・スクショの撮影と編集を練習できます。")
+                        Text(L("%@と一緒に、コピー履歴・定型文・スクショの撮影と編集を練習できます。", ShotMascot.name))
                         Spacer()
-                        Button("チュートリアルを開く", action: replayTutorial)
+                        Button(L("チュートリアルを開く"), action: replayTutorial)
                     }
                 }
-                settingsGroup("画面収録のアクセス", icon: "lock.shield") {
+                settingsGroup(L("画面収録のアクセス"), icon: "lock.shield") {
                     HStack {
                         VStack(alignment: .leading, spacing: 7) {
-                            Text(model.screenPermission ? "画面の撮影が許可されています" : "撮影にはmacOSの許可が必要です").font(.system(size: 13, weight: .medium))
-                            Text("システム設定 → プライバシーとセキュリティ → 画面収録\nWacoを許可した後、アプリを再起動してください。")
+                            Text(model.screenPermission ? L("画面の撮影が許可されています") : L("撮影にはmacOSの許可が必要です")).font(.system(size: 13, weight: .medium))
+                            Text(L("システム設定 → プライバシーとセキュリティ → 画面収録\nWacoを許可した後、アプリを再起動してください。"))
                                 .font(.system(size: 11)).lineSpacing(4).foregroundStyle(ShotTheme.muted)
                         }
                         Spacer()
-                        Button(model.screenPermission ? "設定を開く" : "アクセスを許可") { model.requestPermission() }
+                        Button(model.screenPermission ? L("設定を開く") : L("アクセスを許可")) { model.requestPermission() }
                             .tint(ShotTheme.accent)
                     }
                 }
-                settingsGroup("撮影と録画", icon: "viewfinder") {
-                    Toggle("撮影した画像を自動でコピー", isOn: model.$autoCopy)
-                    Toggle("撮影後にクイックアクセスを表示", isOn: model.$showQuickAccess)
-                    Toggle("画面録画にシステム音声を含める", isOn: model.$recordAudio)
-                    Picker("撮影タイマー", selection: model.$captureDelay) {
-                        Text("なし").tag(0.0); Text("3秒").tag(3.0); Text("5秒").tag(5.0); Text("10秒").tag(10.0)
+                settingsGroup(L("撮影と録画"), icon: "viewfinder") {
+                    Toggle(L("撮影した画像を自動でコピー"), isOn: model.$autoCopy)
+                    Toggle(L("撮影後にクイックアクセスを表示"), isOn: model.$showQuickAccess)
+                    Toggle(L("画面録画にシステム音声を含める"), isOn: model.$recordAudio)
+                    Picker(L("撮影タイマー"), selection: model.$captureDelay) {
+                        Text(L("なし")).tag(0.0); Text(L("3秒")).tag(3.0); Text(L("5秒")).tag(5.0); Text(L("10秒")).tag(10.0)
                     }.frame(maxWidth: 320)
                 }
-                settingsGroup("クリップボードとスニペット", icon: "clipboard") {
-                    Text("自動収集は初期設定でオフです。保存期間、除外アプリ、ショートカットを設定できます。")
-                    Button("クリップボードの設定を開く…") { model.openPastePanel(.settings) }
+                settingsGroup(L("クリップボードとスニペット"), icon: "clipboard") {
+                    Text(L("自動収集は初期設定でオフです。保存期間、除外アプリ、ショートカットを設定できます。"))
+                    Button(L("クリップボードの設定を開く…")) { model.openPastePanel(.settings) }
                 }
-                settingsGroup("キーボードショートカット", icon: "command") {
+                settingsGroup(L("キーボードショートカット"), icon: "command") {
                     ForEach(TutorialShortcut.all, id: \.digit) { item in
                         shortcut(item.title, "⌘ ⇧ " + item.digit)
                     }
-                    Text("ショートカットが他のアプリと競合する場合は、メニューバーから操作できます。")
+                    Text(L("ショートカットが他のアプリと競合する場合は、メニューバーから操作できます。"))
                         .font(.system(size: 10)).foregroundStyle(ShotTheme.muted)
                 }
-                settingsGroup("保存先", icon: "internaldrive") {
+                settingsGroup(L("保存先"), icon: "internaldrive") {
                     Text(model.library.root.path).font(.system(size: 11, design: .monospaced)).foregroundStyle(ShotTheme.muted).textSelection(.enabled)
-                    HStack { Text("\(model.library.items.count)件 · \(model.totalSize)").font(.system(size: 11)); Spacer(); Button("Finderで開く") { NSWorkspace.shared.open(model.library.root) } }
-                    Button("履歴を再スキャン") {
+                    HStack { Text(LF("%@件", model.library.items.count) + " · " + model.totalSize).font(.system(size: 11)); Spacer(); Button(L("Finderで開く")) { NSWorkspace.shared.open(model.library.root) } }
+                    Button(L("履歴を再スキャン")) {
                         do { try model.library.recoverMissingItems() }
                         catch { model.fail(error) }
                     }
@@ -317,7 +330,7 @@ struct SettingsView: View {
                         Text(message).font(.system(size: 11)).foregroundStyle(ShotTheme.muted)
                     }
                 }
-                Text("Waco \(version) · macOS native\n撮影・編集・画像の文字認識は、このMac内で処理します。")
+                Text(L("Waco %@ · macOS native\n撮影・編集・画像の文字認識は、このMac内で処理します。", version))
                     .font(.system(size: 10)).lineSpacing(5).foregroundStyle(ShotTheme.muted)
             }.padding(30).frame(maxWidth: 850, alignment: .leading)
         }
@@ -342,7 +355,7 @@ private struct AvailableUpdateBanner: View {
                 Image(systemName: "arrow.down.circle.fill")
                     .font(.title3).foregroundStyle(ShotTheme.accent)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Waco \(version) にアップデートできます")
+                    Text(L("Waco %@ にアップデートできます", version))
                         .font(.system(size: 12, weight: .semibold))
                     Text(updates.installNotice).font(.caption).foregroundStyle(ShotTheme.muted)
                     if let message = updates.message {
@@ -365,7 +378,7 @@ private struct InstallUpdateButton: View {
         Button(action: updates.installAvailableUpdate) {
             HStack(spacing: 6) {
                 if updates.isDownloading { ProgressView().controlSize(.small) }
-                Text(updates.isDownloading ? "ダウンロード中…" : (updates.usesDiskImage ? "DMGをダウンロード…" : "アップデート…"))
+                Text(updates.isDownloading ? L("ダウンロード中…") : (updates.usesDiskImage ? L("DMGをダウンロード…") : L("アップデート…")))
             }
         }
         .buttonStyle(.borderedProminent)
@@ -382,14 +395,14 @@ private struct UpdateSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("現在のバージョン  \(version)")
+                Text(L("現在のバージョン  %@", version))
                 Spacer()
-                Button(updates.isChecking ? "確認中…" : "アップデートを確認", action: updates.checkManually)
+                Button(updates.isChecking ? L("確認中…") : L("アップデートを確認"), action: updates.checkManually)
                     .disabled(updates.isChecking || updates.isDownloading)
             }
             if let version = updates.availableVersion {
                 HStack {
-                    Text("バージョン \(version) が利用できます").fontWeight(.medium)
+                    Text(L("バージョン %@ が利用できます", version)).fontWeight(.medium)
                     Spacer()
                     InstallUpdateButton(updates: updates)
                 }
@@ -399,8 +412,8 @@ private struct UpdateSettings: View {
                 Text(message).foregroundStyle(ShotTheme.muted).textSelection(.enabled)
             }
             Divider()
-            Toggle("起動時と6時間ごとにアップデートを確認", isOn: $updates.autoCheck)
-            Toggle("新しいバージョンをmacOSの通知で知らせる",
+            Toggle(L("起動時と6時間ごとにアップデートを確認"), isOn: $updates.autoCheck)
+            Toggle(L("新しいバージョンをmacOSの通知で知らせる"),
                    isOn: Binding(get: { updates.notificationsEnabled }, set: updates.setNotificationsEnabled))
             if let command = InstallCommand(bundle: Bundle.main.bundleURL, updateVersion: updates.commandVersion) {
                 Divider()

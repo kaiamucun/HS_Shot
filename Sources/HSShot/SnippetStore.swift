@@ -112,8 +112,10 @@ final class SnippetStore: ObservableObject {
     @Published private(set) var syncing = false
     @Published private(set) var lastSync: Date?
     @Published var draft: Snippet?
-    @Published var errorMessage: String?
-    @Published var syncErrorMessage: String?
+    @Published var errorDetails: (() -> String)?
+    @Published var syncErrorDetails: (() -> String)?
+    var errorMessage: String? { errorDetails?() }
+    var syncErrorMessage: String? { syncErrorDetails?() }
     private var timer: Timer?
     private var operation: Task<SnippetBook, Error>?
     private var generation = UUID()
@@ -136,9 +138,9 @@ final class SnippetStore: ObservableObject {
                 lastWrite = latest.digest
             }
             ready = true
-            errorMessage = nil
+            errorDetails = nil
             scheduleSync()
-        } catch { errorMessage = SnippetError.unavailable.localizedDescription }
+        } catch { errorDetails = { SnippetError.unavailable.localizedDescription } }
     }
 
     func stop() {
@@ -180,13 +182,13 @@ final class SnippetStore: ObservableObject {
     /// The user confirms the name and destination before copying any
     /// potentially temporary item into persistent (possibly synced) storage.
     func add(_ item: ClipItem) {
-        guard ready else { errorMessage = SnippetError.unavailable.localizedDescription; return }
-        guard draft == nil else { errorMessage = "編集中のスニペットを保存またはキャンセルしてください。"; return }
+        guard ready else { errorDetails = { SnippetError.unavailable.localizedDescription }; return }
+        guard draft == nil else { errorDetails = { L("編集中のスニペットを保存またはキャンセルしてください。") }; return }
         switch item.kind {
         case .image:
-            draft = Snippet(kind: .image, title: "画像", imageData: item.imageData)
+            draft = Snippet(kind: .image, title: L("画像"), imageData: item.imageData)
         case .files:
-            errorMessage = "ファイルの登録には画像を選んでください。"
+            errorDetails = { L("ファイルの登録には画像を選んでください。") }
         case .color, .text, .url:
             draft = Snippet(kind: .text, title: String(item.title.prefix(60)), body: item.text)
         }
@@ -272,7 +274,7 @@ final class SnippetStore: ObservableObject {
         operation = nil
         syncing = false
         pending = false
-        syncErrorMessage = nil
+        syncErrorDetails = nil
     }
 
     private func scheduleSync() {
@@ -288,12 +290,12 @@ final class SnippetStore: ObservableObject {
         do {
             try refresh()
             if generation == token { launchSync() }
-        } catch { syncErrorMessage = "同期できません。 " + error.localizedDescription }
+        } catch { syncErrorDetails = { L("同期できません。 ") + error.localizedDescription } }
     }
 
     private func launchSync() {
         guard ready, let folder = syncFolder else { return }
-        guard state.folderID != nil else { syncErrorMessage = SnippetError.missingFolder.localizedDescription; return }
+        guard state.folderID != nil else { syncErrorDetails = { SnippetError.missingFolder.localizedDescription }; return }
         guard !syncing else { pending = true; return }
         syncing = true
         let service = SnippetSync(folder: folder, deviceID: state.deviceID, expectedFolder: state.folderID)
@@ -310,10 +312,10 @@ final class SnippetStore: ObservableObject {
                 try revised.book.merge(result.get())
                 if revised.book != self.book { try self.commit(revised) }
                 self.lastSync = Date()
-                self.syncErrorMessage = nil
+                self.syncErrorDetails = nil
             } catch {
                 guard self.generation == token else { return }
-                self.syncErrorMessage = "同期できません。 " + error.localizedDescription
+                self.syncErrorDetails = { L("同期できません。 ") + error.localizedDescription }
             }
             self.syncing = false
             self.operation = nil

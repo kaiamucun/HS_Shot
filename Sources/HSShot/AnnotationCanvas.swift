@@ -7,18 +7,26 @@ enum EditorTool: String, CaseIterable, Identifiable {
     var id: Self { self }
     var title: String {
         switch self {
-        case .select: return "選択・移動"
-        case .arrow: return "矢印"
-        case .line: return "線"
-        case .rectangle: return "四角形"
-        case .ellipse: return "楕円"
-        case .pen: return "ペン"
-        case .highlight: return "ハイライト"
-        case .text: return "テキスト"
-        case .number: return "連番"
-        case .pixelate: return "ピクセル化"
-        case .redact: return "塗りつぶし秘匿"
-        case .crop: return "切り抜き"
+        case .select: return L("選択・移動")
+        case .arrow: return L("矢印")
+        case .line: return L("線")
+        case .rectangle: return L("四角形")
+        case .ellipse: return L("楕円")
+        case .pen: return L("ペン")
+        case .highlight: return L("ハイライト")
+        case .text: return L("テキスト")
+        case .number: return L("連番")
+        case .pixelate: return L("ピクセル化")
+        case .redact: return L("塗りつぶし秘匿")
+        case .crop: return L("切り抜き")
+        }
+    }
+    var instructions: String {
+        switch self {
+        case .select: L("注釈をクリックして選択 / 文字はダブルクリックで修正 / 矢印・線は両端を調整")
+        case .text: L("画像をクリックして入力。Enter で確定 / Esc で取消")
+        case .number: L("画像をクリックして連番を配置")
+        default: L("%@：画像の上をドラッグ", title)
         }
     }
     var symbol: String {
@@ -44,10 +52,10 @@ enum EditorBackground: String, CaseIterable, Identifiable {
     var id: Self { self }
     var title: String {
         switch self {
-        case .transparent: return "透明"
-        case .navy: return "ネイビー"
-        case .white: return "ホワイト"
-        case .gradient: return "グラデーション"
+        case .transparent: return L("透明")
+        case .navy: return L("ネイビー")
+        case .white: return L("ホワイト")
+        case .gradient: return L("グラデーション")
         }
     }
 }
@@ -261,12 +269,19 @@ final class EditorDocument: ObservableObject {
     @Published private(set) var color: NSColor = NSColor(ShotTheme.accent)
     @Published private(set) var lineWidth: CGFloat = 5
     @Published private(set) var fontSize: CGFloat = 35
-    @Published var text = "テキスト"
+    @Published private var enteredText: String?
+    var text: String {
+        get { enteredText ?? L("テキスト") }
+        set { enteredText = newValue }
+    }
     @Published private(set) var state = EditorSnapshot()
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
-    @Published var status = "ツールを選んで画像の上をドラッグ"
-    @Published var autosaveStatus = "変更は自動保存されます"
+    // Resolve the footer at display time so switching languages doesn't reset the document or undo history.
+    @Published var statusMessage: () -> String = { L("ツールを選んで画像の上をドラッグ") }
+    @Published var autosaveMessage: () -> String = { L("変更は自動保存されます") }
+    var status: String { statusMessage() }
+    var autosaveStatus: String { autosaveMessage() }
     @Published private(set) var revision = 0
     private var liveText: EditorAnnotation?
     private var liveTextReplacesID: UUID?
@@ -291,7 +306,7 @@ final class EditorDocument: ObservableObject {
         if let restoredState {
             state = restoredState
             refresh()
-            status = "保存した編集を再開しました。文字や矢印を選んで調整できます"
+            statusMessage = { L("保存した編集を再開しました。文字や矢印を選んで調整できます") }
         }
     }
     var dimensions: String {
@@ -308,13 +323,13 @@ final class EditorDocument: ObservableObject {
     }
     func add(_ annotation: EditorAnnotation) {
         change { $0.annotations.append(annotation) }
-        status = "\(annotation.tool.title)を追加しました"
+        statusMessage = { [tool = annotation.tool] in L("%@を追加しました", tool.title) }
     }
     func crop(to rect: CGRect) {
         let bounded = rect.integral.intersection(CGRect(x: 0, y: 0, width: base.width, height: base.height))
         guard bounded.width >= 2, bounded.height >= 2 else { return }
         change { $0.crop = bounded }
-        status = "切り抜き範囲を設定しました。書き出し時に適用されます"
+        statusMessage = { L("切り抜き範囲を設定しました。書き出し時に適用されます") }
     }
     func select(_ id: UUID?) { selectedAnnotationID = id }
     var inspectorColor: NSColor { selectedAnnotation?.color ?? color }
@@ -349,18 +364,18 @@ final class EditorDocument: ObservableObject {
     private func updateSelected(_ body: (inout EditorAnnotation) -> Void) {
         guard let index = state.annotations.firstIndex(where: { $0.id == selectedAnnotationID }) else { return }
         change { body(&$0.annotations[index]) }
-        status = "選択した注釈のスタイルを変更しました。⌘Z で元に戻せます"
+        statusMessage = { L("選択した注釈のスタイルを変更しました。⌘Z で元に戻せます") }
     }
     func updateText(_ text: String, id: UUID) {
         guard let index = state.annotations.firstIndex(where: { $0.id == id && $0.tool == .text }),
               state.annotations[index].text != text else { return }
         if text.isEmpty {
             change { $0.annotations.remove(at: index) }
-            status = "テキストを削除しました。⌘Z で元に戻せます"
+            statusMessage = { L("テキストを削除しました。⌘Z で元に戻せます") }
             return
         }
         change { $0.annotations[index].text = text }
-        status = "テキストを修正しました。⌘Z で元に戻せます"
+        statusMessage = { L("テキストを修正しました。⌘Z で元に戻せます") }
     }
     func moveSelectedEndpoint(_ index: Int, to point: CGPoint) {
         guard let selected = selectedAnnotation, [.arrow, .line].contains(selected.tool), selected.points.count == 2,
@@ -369,19 +384,19 @@ final class EditorDocument: ObservableObject {
         let other = selected.points[1 - index]
         guard hypot(point.x - other.x, point.y - other.y) >= 1, point != selected.points[index] else { return }
         updateSelected { $0.points[index] = point }
-        status = "端点を調整しました。⌘Z で元に戻せます"
+        statusMessage = { L("端点を調整しました。⌘Z で元に戻せます") }
     }
     func moveSelected(by offset: CGPoint) {
         guard let id = selectedAnnotationID, let index = state.annotations.firstIndex(where: { $0.id == id }),
               abs(offset.x) > 0.01 || abs(offset.y) > 0.01 else { return }
         change { $0.annotations[index].points = $0.annotations[index].points.map { CGPoint(x: $0.x + offset.x, y: $0.y + offset.y) } }
-        status = "注釈を移動しました"
+        statusMessage = { L("注釈を移動しました") }
     }
     func removeSelected() {
         guard let id = selectedAnnotationID, state.annotations.contains(where: { $0.id == id }) else { return }
         change { $0.annotations.removeAll { $0.id == id } }
         selectedAnnotationID = nil
-        status = "注釈を削除しました。⌘Z で元に戻せます"
+        statusMessage = { L("注釈を削除しました。⌘Z で元に戻せます") }
     }
     var selectedAnnotation: EditorAnnotation? {
         state.annotations.first { $0.id == selectedAnnotationID }
@@ -442,10 +457,10 @@ final class EditorDocument: ObservableObject {
     }
     func saveToLibrary(using callback: (NSImage) throws -> Void) throws {
         guard let image = exportedImage() else {
-            throw NSError(domain: "HSShot.Editor", code: 1, userInfo: [NSLocalizedDescriptionKey: "画像が大きすぎるため保存できませんでした。余白や切り抜き範囲を調整してください。"])
+            throw NSError(domain: "HSShot.Editor", code: 1, userInfo: [NSLocalizedDescriptionKey: L("画像が大きすぎるため保存できませんでした。余白や切り抜き範囲を調整してください。")])
         }
         try callback(image)
-        status = "編集した画像を新しい項目としてライブラリに保存しました"
+        statusMessage = { L("編集した画像を新しい項目としてライブラリに保存しました") }
     }
     private func refresh() {
         if let id = selectedAnnotationID, !state.annotations.contains(where: { $0.id == id }) { selectedAnnotationID = nil }
@@ -458,7 +473,7 @@ final class EditorDocument: ObservableObject {
 enum CanvasZoom: Int, CaseIterable {
     case fit = 0, half = 50, actual = 100, double = 200, quadruple = 400
 
-    var title: String { self == .fit ? "全体を表示" : "\(rawValue)%" }
+    var title: String { self == .fit ? L("全体を表示") : "\(rawValue)%" }
 }
 
 @MainActor
@@ -648,7 +663,7 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
             dragOffset = .zero
             if let selected {
                 movePreview = EditorRenderer.render(base: document.base, annotations: document.state.annotations.filter { $0.id != selected.id }, crop: nil, padding: 0, background: .transparent)
-                document.status = Self.selectionHelp(for: selected)
+                document.statusMessage = { Self.selectionHelp(for: selected) }
             } else { movePreview = nil }
             needsDisplay = true
             return
@@ -707,7 +722,7 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
     private func beginText(at point: CGPoint, annotation: EditorAnnotation? = nil) {
         let field = NSTextField(frame: .zero)
         field.stringValue = annotation?.text ?? document.text
-        field.placeholderString = "テキストを入力"
+        field.placeholderString = L("テキストを入力")
         field.textColor = NSColor(ShotTheme.text)
         field.backgroundColor = NSColor(ShotTheme.panel)
         field.drawsBackground = true
@@ -723,7 +738,7 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
         if annotation == nil, let liveTextAnnotation { document.setLiveText(liveTextAnnotation, replacing: nil) }
         addSubview(field)
         positionTextField()
-        document.status = "テキストを入力：Enter で確定 / Esc で取消"
+        document.statusMessage = { L("テキストを入力：Enter で確定 / Esc で取消") }
         window?.makeFirstResponder(field)
         field.currentEditor()?.selectAll(nil)
     }
@@ -780,7 +795,7 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
         if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
             commitText(cancel: true)
             window?.makeFirstResponder(self)
-            document.status = "テキスト入力を取り消しました"
+            document.statusMessage = { L("テキスト入力を取り消しました") }
             return true
         }
         return false
@@ -802,9 +817,9 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
         return annotation
     }
     static func selectionHelp(for annotation: EditorAnnotation) -> String {
-        if annotation.tool == .text { return "ダブルクリックで文字を修正 / 右側で色・文字サイズ / ドラッグで移動" }
-        if [.arrow, .line].contains(annotation.tool) { return "両端の丸をドラッグで調整 / 右側で色・太さ / Delete で削除" }
-        return "ドラッグで移動 / 右側でスタイル変更 / Delete で削除 / Esc で選択解除"
+        if annotation.tool == .text { return L("ダブルクリックで文字を修正 / 右側で色・文字サイズ / ドラッグで移動") }
+        if [.arrow, .line].contains(annotation.tool) { return L("両端の丸をドラッグで調整 / 右側で色・太さ / Delete で削除") }
+        return L("ドラッグで移動 / 右側でスタイル変更 / Delete で削除 / Esc で選択解除")
     }
     private func cancelMove() {
         draggedEndpointIndex = nil
@@ -838,7 +853,7 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
             cancelMove()
             document.tool = tool
             if tool != .select { document.select(nil) }
-            document.status = tool == .select ? "注釈をクリックして選択 / 文字はダブルクリックで修正 / 矢印・線は両端を調整" : "\(tool.title)：画像の上をドラッグ"
+            document.statusMessage = { tool.instructions }
             needsDisplay = true
             window?.invalidateCursorRects(for: self)
             return

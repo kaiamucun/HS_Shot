@@ -36,7 +36,7 @@ struct CaptureRegion: Equatable {
               snapshot.pixelSize == pixelSize,
               CGRect(origin: .zero, size: pixelSize).contains(pixelRect),
               let image = snapshot.image.cropping(to: pixelRect) else {
-            throw CaptureError.failed("撮影を開始したディスプレイの大きさが変わりました。元の表示設定に戻してからもう一度撮影してください。")
+            throw CaptureError.failed(L("撮影を開始したディスプレイの大きさが変わりました。元の表示設定に戻してからもう一度撮影してください。"))
         }
         return image
     }
@@ -89,7 +89,7 @@ final class AreaSelectionSession {
             snapshots.append(DisplaySnapshot(displayID: display.displayID, frame: screen.frame, image: image))
         }
         guard !snapshots.isEmpty else {
-            throw CaptureError.failed(target == nil ? "撮影できるディスプレイが見つかりませんでした。" : "最初に選んだディスプレイが見つかりません。接続を確認してください。")
+            throw CaptureError.failed(target == nil ? L("撮影できるディスプレイが見つかりませんでした。") : L("最初に選んだディスプレイが見つかりません。接続を確認してください。"))
         }
         return snapshots
     }
@@ -105,7 +105,7 @@ final class AreaSelectionSession {
                 }
                 for snapshot in snapshots {
                     let panel = AreaSelectionPanel(contentRect: snapshot.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-                    panel.title = "範囲を選択 — Waco"
+                    panel.title = L("範囲を選択 — Waco")
                     panel.isReleasedWhenClosed = false
                     panel.level = .screenSaver
                     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
@@ -162,7 +162,7 @@ private final class AreaSelectionView: NSView {
         super.init(frame: CGRect(origin: .zero, size: snapshot.frame.size))
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("範囲を選択。ドラッグして撮影、Escでキャンセル")
+        setAccessibilityLabel(L("範囲を選択。ドラッグして撮影、Escでキャンセル"))
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
@@ -191,7 +191,7 @@ private final class AreaSelectionView: NSView {
                 drawPill("\(Int(pixels.width)) × \(Int(pixels.height)) px", centerX: selection.midX, top: min(bounds.height - 44, selection.maxY + 10))
             }
         } else {
-            drawPill("ドラッグして範囲を選択   ·   Escでキャンセル", centerX: bounds.midX, top: 34)
+            drawPill(L("ドラッグして範囲を選択   ·   Escでキャンセル"), centerX: bounds.midX, top: 34)
         }
     }
 

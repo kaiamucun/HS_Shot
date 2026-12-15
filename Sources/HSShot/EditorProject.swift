@@ -7,11 +7,11 @@ enum EditorProjectError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .missingData:
-            return "編集データが見つからないため、注釈を再編集できません。保存済みの画像はコピー・書き出しできます。"
+            return L("編集データが見つからないため、注釈を再編集できません。保存済みの画像はコピー・書き出しできます。")
         case .invalidData:
-            return "編集データを読み込めませんでした。保存済みの画像はコピー・書き出しできます。"
+            return L("編集データを読み込めませんでした。保存済みの画像はコピー・書き出しできます。")
         case .unsupportedVersion:
-            return "この編集データは新しい形式です。Wacoを更新してから開いてください。保存済みの画像はコピー・書き出しできます。"
+            return L("この編集データは新しい形式です。Wacoを更新してから開いてください。保存済みの画像はコピー・書き出しできます。")
         }
     }
 }

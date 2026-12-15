@@ -63,6 +63,54 @@ final class WorkspaceHomeTests: XCTestCase {
         }
     }
 
+    @MainActor func testLanguageSwitchUpdatesTheOpenWorkspaceWithoutResettingState() throws {
+        let language = AppLanguage.shared
+        let original = language.selection
+        defer { language.selection = original }
+        language.selection = .japanese
+        try withHome { model, tutorial, paste in
+            model.section = .settings
+            model.search = "検索中 50% %@"
+            try model.library.recoverMissingItems()
+
+            let size = NSSize(width: 1020, height: 700)
+            let window = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+                                 backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            let host = NSHostingView(rootView: WorkspaceView(model: model, tutorial: tutorial, paste: paste))
+            host.sizingOptions = []
+            window.contentView = host
+            @MainActor func snapshot() throws -> Data {
+                host.layoutSubtreeIfNeeded()
+                let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: image)
+                return try XCTUnwrap(image.representation(using: .png, properties: [:]))
+            }
+            let japanese = try snapshot()
+            @MainActor func languagePicker(in view: NSView) -> NSSegmentedControl? {
+                if let picker = view as? NSSegmentedControl, picker.segmentCount == 3 { return picker }
+                for child in view.subviews {
+                    if let picker = languagePicker(in: child) { return picker }
+                }
+                return nil
+            }
+            let picker = try XCTUnwrap(languagePicker(in: host))
+            let english = try XCTUnwrap((0..<picker.segmentCount).first { picker.label(forSegment: $0) == "English" })
+            picker.selectedSegment = english
+            XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
+            XCTAssertEqual(language.selection, .english)
+            XCTAssertNotEqual(try snapshot(), japanese)
+            XCTAssertEqual(model.library.recoveryMessage, "No more items to restore.")
+            XCTAssertEqual(model.section, .settings)
+            XCTAssertEqual(model.search, "検索中 50% %@")
+            XCTAssertFalse(paste.store.enabled)
+            language.selection = .japanese
+            XCTAssertEqual(model.library.recoveryMessage, "追加で復元できる項目はありません。")
+            XCTAssertFalse(window.isVisible)
+        }
+    }
+
     @MainActor func testHomeHidesCaptureResultsUntilLibraryIsOpenedAndPasteImportsStillSelect() throws {
         try withHome { model, _, _ in
             let image = try XCTUnwrap(ShotMascot.artwork)
@@ -73,7 +121,7 @@ final class WorkspaceHomeTests: XCTestCase {
             model.pasteImage()
             XCTAssertEqual(model.section, .all)
             XCTAssertEqual(model.filteredItems.count, 2)
-            XCTAssertEqual(model.selected?.title, "ペーストした画像")
+            XCTAssertEqual(model.selected?.title, L("ペーストした画像"))
             model.section = .home
             XCTAssertTrue(model.filteredItems.isEmpty)
             model.section = .images

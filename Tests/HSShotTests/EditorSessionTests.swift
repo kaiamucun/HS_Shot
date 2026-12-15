@@ -66,7 +66,7 @@ final class EditorSessionTests: XCTestCase {
 
         model.delete(draft)
 
-        XCTAssertTrue(model.errorMessage?.contains("編集中") == true)
+        XCTAssertEqual(model.errorMessage, L("この下書きは編集中です。編集画面を閉じるか「完了」を押してから削除してください。"))
         XCTAssertNotNil(library.items.first { $0.id == draft.id })
         XCTAssertTrue(FileManager.default.fileExists(atPath: library.url(for: draft).path))
         document.change { $0.padding = 48 }

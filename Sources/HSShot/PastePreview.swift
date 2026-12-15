@@ -121,10 +121,10 @@ struct PastePreview: View {
                         .overlay(Circle().stroke(ShotTheme.border))
                 }
                 if row.kind == .image, !target.source.isEmpty {
-                    Picker("プレビュー", selection: $layout) {
-                        Text("画像").tag(Layout.image)
-                        Text("両方").tag(Layout.both)
-                        Text("文字").tag(Layout.text)
+                    Picker(L("プレビュー"), selection: $layout) {
+                        Text(L("画像")).tag(Layout.image)
+                        Text(L("両方")).tag(Layout.both)
+                        Text(L("文字")).tag(Layout.text)
                     }.labelsHidden().pickerStyle(.segmented).frame(width: 145).controlSize(.small)
                 }
                 Spacer(minLength: 0)
@@ -149,7 +149,7 @@ struct PastePreview: View {
                                   live.previewGeneration == row.previewGeneration,
                                   live.previewText(query: target.term, renderedText: index.renderedText(for:)) == target.source
                             else { return }
-                            if action == .edit { controller.beginText(selection, title: "選択したテキスト") }
+                            if action == .edit { controller.beginText(selection, title: L("選択したテキスト")) }
                             else { controller.send([ClipItem(kind: .text, text: selection)], paste: action == .paste) }
                         }
                         .id(position)
@@ -182,13 +182,13 @@ struct PastePreview: View {
         HStack(spacing: 6) {
             Text("\(position + 1) / \(result.ranges.count)\(result.truncated ? "+" : "")")
                 .font(.caption.monospacedDigit()).foregroundStyle(ShotTheme.muted)
-                .help(result.truncated ? "先頭の500件まで移動できます" : "検索結果の位置")
+                .help(result.truncated ? L("先頭の500件まで移動できます") : L("検索結果の位置"))
             Button { move(-1, count: result.ranges.count) } label: {
-                Image(systemName: "chevron.up").accessibilityLabel("前の一致")
-            }.keyboardShortcut(.upArrow, modifiers: .option).help("前の一致 ⌥↑")
+                Image(systemName: "chevron.up").accessibilityLabel(L("前の一致"))
+            }.keyboardShortcut(.upArrow, modifiers: .option).help(L("前の一致 ⌥↑"))
             Button { move(1, count: result.ranges.count) } label: {
-                Image(systemName: "chevron.down").accessibilityLabel("次の一致")
-            }.keyboardShortcut(.downArrow, modifiers: .option).help("次の一致 ⌥↓")
+                Image(systemName: "chevron.down").accessibilityLabel(L("次の一致"))
+            }.keyboardShortcut(.downArrow, modifiers: .option).help(L("次の一致 ⌥↓"))
         }
         .controlSize(.small)
     }
@@ -210,16 +210,16 @@ private struct PasteThumbnail: View {
     let row: PasteEntry
     let library: LibraryStore
     @State private var preview: CGImage?
-    @State private var failure: String?
+    @State private var failure: Error?
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 8).fill(ShotTheme.background)
             if let preview {
                 Image(decorative: preview, scale: 1).resizable().scaledToFit().padding(5)
-                    .accessibilityLabel("画像のプレビュー")
+                    .accessibilityLabel(L("画像のプレビュー"))
             } else if let failure {
-                Text(failure).font(.caption).padding(8)
+                Text(failure.localizedDescription).font(.caption).padding(8)
             } else { ProgressView().controlSize(.small) }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
         .task {
@@ -235,7 +235,7 @@ private struct PasteThumbnail: View {
                     }) else { throw LibraryError.missingFile }
                 }
                 preview = bitmap
-            } catch { if !Task.isCancelled { failure = error.localizedDescription } }
+            } catch { if !Task.isCancelled { failure = error } }
         }
     }
 }
@@ -252,12 +252,12 @@ private struct PreviewExcerpt: View {
             ExcerptTextView(page: page, selection: $selection, use: use)
             if !selection.isEmpty {
                 HStack(spacing: 6) {
-                    Button("コピー") { use(selection, .copy) }
-                    Button("貼り付け") { use(selection, .paste) }
-                    Button("編集") { use(selection, .edit) }
+                    Button(L("コピー")) { use(selection, .copy) }
+                    Button(L("貼り付け")) { use(selection, .paste) }
+                    Button(L("編集")) { use(selection, .edit) }
                 }.controlSize(.small)
             } else {
-                Text(page.partial ? "一部を表示中 ・ 文字を選択してコピー" : "文字を選択してコピー・貼り付け・編集")
+                Text(page.partial ? L("一部を表示中 ・ 文字を選択してコピー") : L("文字を選択してコピー・貼り付け・編集"))
                     .lineLimit(1).font(.caption).foregroundStyle(ShotTheme.muted)
             }
         }

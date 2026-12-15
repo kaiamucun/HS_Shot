@@ -97,7 +97,7 @@ import SwiftUI
 
 enum PasteEditorSearchError: LocalizedError {
     case limit
-    var errorDescription: String? { "一括置換は5,000か所・4 MBまでです。検索語を絞り込んでください。" }
+    var errorDescription: String? { L("一括置換は5,000か所・4 MBまでです。検索語を絞り込んでください。") }
 }
 
 struct PasteFindBar: View {
@@ -115,21 +115,21 @@ struct PasteFindBar: View {
     var body: some View {
         let request = Request(term: search.term, text: controller.text)
         HStack(spacing: 7) {
-            TextField("文中を検索", text: $search.term).focused($focused)
+            TextField(L("文中を検索"), text: $search.term).focused($focused)
                 .onSubmit { search.advance(1) }
             if let result = search.result, result.query == request.term, result.text == request.text, !request.term.isEmpty {
-                Text(result.ranges.isEmpty ? "0件" : "\(search.position + 1)/\(result.ranges.count)\(result.truncated ? "+" : "")")
+                Text(result.ranges.isEmpty ? L("0件") : "\(search.position + 1)/\(result.ranges.count)\(result.truncated ? "+" : "")")
                     .font(.caption.monospacedDigit()).fixedSize()
             }
             Button { search.advance(-1) } label: { Image(systemName: "chevron.up") }
-                .keyboardShortcut("g", modifiers: [.shift, .command]).help("前の一致 ⇧⌘G").disabled(!search.hasMatch)
+                .keyboardShortcut("g", modifiers: [.shift, .command]).help(L("前の一致 ⇧⌘G")).disabled(!search.hasMatch)
             Button { search.advance(1) } label: { Image(systemName: "chevron.down") }
-                .keyboardShortcut("g").help("次の一致 ⌘G").disabled(!search.hasMatch)
-            TextField("置換後の文字", text: $search.replacement)
-            Button("置換") { replace(all: false) }.disabled(!search.hasMatch)
-            Button("すべて置換") { replace(all: true) }.disabled(!search.hasMatch)
+                .keyboardShortcut("g").help(L("次の一致 ⌘G")).disabled(!search.hasMatch)
+            TextField(L("置換後の文字"), text: $search.replacement)
+            Button(L("置換")) { replace(all: false) }.disabled(!search.hasMatch)
+            Button(L("すべて置換")) { replace(all: true) }.disabled(!search.hasMatch)
             Button { controller.findInEditor = false } label: { Image(systemName: "xmark.circle.fill") }
-                .help("検索を閉じる").buttonStyle(.plain)
+                .help(L("検索を閉じる")).buttonStyle(.plain)
         }
         .onAppear { focused = true }
         .onDisappear { search.clear() }
@@ -146,6 +146,6 @@ struct PasteFindBar: View {
 
     private func replace(all: Bool) {
         do { try search.replace(all: all) }
-        catch { controller.message = error.localizedDescription }
+        catch { controller.notice = { error.localizedDescription } }
     }
 }

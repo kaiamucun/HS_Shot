@@ -24,7 +24,7 @@ struct ClipboardArchive {
     private func payload(_ id: UUID) -> String { id.uuidString + ".clip" }
 
     private struct ChangedHistory: LocalizedError {
-        var errorDescription: String? { "別のWacoで履歴が更新されました。アプリを1つだけ開き直してください。" }
+        var errorDescription: String? { L("別のWacoで履歴が更新されました。アプリを1つだけ開き直してください。") }
     }
 
     // Loading also retires unreferenced ciphertext. Serialize it with the

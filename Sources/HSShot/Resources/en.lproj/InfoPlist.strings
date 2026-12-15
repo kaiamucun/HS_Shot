@@ -1,0 +1,3 @@
+"NSScreenCaptureUsageDescription" = "Waco captures screenshots and records the screen you select.";
+"NSMicrophoneUsageDescription" = "Waco uses the microphone when you include your voice in a screen recording.";
+"NSAppleEventsUsageDescription" = "Waco uses Apple events for the capture action you select.";

@@ -18,8 +18,8 @@ struct ShotMascot: View {
                 let dog = Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
                 switch placement {
                 case .sidebar:
-                    dog.frame(width: 72, height: 84)
-                        .offset(x: -1.5, y: -1)
+                    dog.frame(width: 58, height: 58)
+                        .offset(y: 1)
                         .frame(width: 46, height: 46, alignment: .top)
                         .background(ShotTheme.accent.opacity(0.12))
                         .clipShape(Circle())

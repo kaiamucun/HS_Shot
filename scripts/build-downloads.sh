@@ -16,9 +16,8 @@ esac
 base="HS-Shot-$version"
 video="$PWD/scripts/media/hs-shot-tour-v1.5.mp4"
 [[ -s "$video" ]] || { print -ru2 -- "Missing video: $video"; exit 1; }
-poster="$(base64 -i "${video:r}.jpg")"
-icon="$(base64 -i .build/HSShot.iconset/icon_128x128.png)"
-mascot="$(base64 -i "$app/Contents/Resources/ShotMascot.png")"
+icon="$PWD/.build/HSShot.iconset/icon_128x128.png"
+mascot="$PWD/$app/Contents/Resources/ShotMascot.png"
 size="$(stat -f %z "dist/$base.dmg" | LC_ALL=C awk '{ printf "%.1f", $1/1000000 }')"
 page="$(<scripts/download-page.html)"
 cd dist
@@ -29,17 +28,23 @@ shasum -a 256 -c "$base.dmg.sha256" "$base.zip.sha256"
 page="${page//@@VERSION@@/$version}"
 page="${page//@@BASE@@/$base}"
 page="${page//@@SIZE@@/$size}"
-[[ "$page" == *@@VIDEO@@* ]] || { print -ru2 -- "Missing video slot"; exit 1; }
-# Stream the MP4 into a single local page without passing it as a shell argument.
+# Stream the artwork and video in template order. Keep large base64 strings out
+# of shell substitutions, especially when embedding the high-resolution mascot.
+function embedMedia {
+    local slot="@@$1@@"
+    [[ "$page" == *"$slot"* ]] || { print -ru2 -- "Missing media slot: $slot"; exit 1; }
+    print -rn -- "${page%%"$slot"*}"
+    base64 -i "$2" | tr -d '\r\n'
+    page="${page#*"$slot"}"
+}
 temporary="$(mktemp "./.$base.html.XXXXXXXX")"
 trap '/bin/rm -f -- "$temporary"' EXIT
 {
-    before="${page%%@@VIDEO@@*}"
-    before="${before//@@POSTER@@/$poster}"
-    before="${before//@@MASCOT@@/$mascot}"
-    print -rn -- "${before//@@ICON@@/$icon}"
-    base64 -i "$video" | tr -d '\r\n'
-    print -r -- "${page#*@@VIDEO@@}"
+    embedMedia ICON "$icon"
+    embedMedia MASCOT "$mascot"
+    embedMedia POSTER "${video:r}.jpg"
+    embedMedia VIDEO "$video"
+    print -r -- "$page"
 } > "$temporary"
 chmod 644 "$temporary"
 mv "$temporary" "$base.html"

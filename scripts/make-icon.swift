@@ -29,9 +29,9 @@ tile.addClip()
 let sky = NSGradient(starting: NSColor(srgbRed: 0.42, green: 0.75, blue: 1, alpha: 1),
                      ending: NSColor(srgbRed: 0.09, green: 0.31, blue: 0.79, alpha: 1))!
 sky.draw(in: tile, angle: -90)
-let height = 1436.0
+let height = 1160.0
 let width = height * dog.size.width / dog.size.height
-dog.draw(in: NSRect(x: 512 - width * 0.52, y: 925 - height, width: width, height: height),
+dog.draw(in: NSRect(x: 512 - width * 0.50, y: 900 - height, width: width, height: height),
          from: .zero, operation: .sourceOver, fraction: 1)
 NSColor.white.withAlphaComponent(0.22).setStroke()
 tile.lineWidth = 7

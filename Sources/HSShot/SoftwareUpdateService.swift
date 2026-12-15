@@ -25,13 +25,15 @@ private struct UpdateVersion: Comparable, Sendable {
 struct SoftwareUpdateRelease: Equatable, Sendable {
     fileprivate let number: UpdateVersion
     let isPrerelease: Bool
+    let isDiskImage: Bool
+    let hasCommandArchive: Bool
     let packageSize: Int64
     fileprivate let checksumSize: Int64
     fileprivate let publishedDigest: String?
 
     var version: String { number.text }
     var releaseURL: URL { Self.repository.appendingPathComponent("releases/tag/v" + version) }
-    fileprivate var packageName: String { "HS-Shot-" + version + ".pkg" }
+    fileprivate var packageName: String { "HS-Shot-" + version + (isDiskImage ? ".dmg" : ".pkg") }
     fileprivate var packageURL: URL { downloadURL(named: packageName) }
     fileprivate var checksumURL: URL { downloadURL(named: packageName + ".sha256") }
 
@@ -43,22 +45,30 @@ struct SoftwareUpdateRelease: Equatable, Sendable {
     fileprivate init?(_ release: GitHubUpdateRelease, newerThan current: UpdateVersion) {
         guard !release.draft, release.tag_name.first == "v",
               let version = UpdateVersion(String(release.tag_name.dropFirst())), version > current else { return nil }
-        let name = "HS-Shot-" + version.text + ".pkg"
-        let packages = release.assets.filter { $0.name == name }
-        let checksums = release.assets.filter { $0.name == name + ".sha256" }
-        guard packages.count == 1, checksums.count == 1,
-              let package = packages.first, let checksum = checksums.first,
-              package.state == "uploaded", checksum.state == "uploaded",
-              package.size > 0, (1...4096).contains(checksum.size) else { return nil }
-
+        let base = Self.repository.appendingPathComponent("releases/download/v" + version.text)
+        func pair(_ ext: String) -> (GitHubUpdateRelease.Asset, GitHubUpdateRelease.Asset)? {
+            func unique(_ name: String) -> GitHubUpdateRelease.Asset? {
+                let matches = release.assets.filter { $0.name == name }
+                guard matches.count == 1, let asset = matches.first, asset.size > 0,
+                      asset.state == "uploaded",
+                      asset.browser_download_url == base.appendingPathComponent(name).absoluteString else { return nil }
+                return asset
+            }
+            let name = "HS-Shot-" + version.text + "." + ext
+            guard let file = unique(name), let checksum = unique(name + ".sha256"),
+                  checksum.size <= 4096 else { return nil }
+            return (file, checksum)
+        }
+        let diskImage = pair("dmg")
+        guard let (package, checksum) = diskImage ?? pair("pkg") else { return nil }
         self.number = version
         self.isPrerelease = release.prerelease
+        self.isDiskImage = diskImage != nil
+        self.hasCommandArchive = pair("zip") != nil
         self.packageSize = package.size
         self.checksumSize = checksum.size
         self.publishedDigest = package.digest
-        guard release.html_url == releaseURL.absoluteString,
-              package.browser_download_url == packageURL.absoluteString,
-              checksum.browser_download_url == checksumURL.absoluteString else { return nil }
+        guard release.html_url == releaseURL.absoluteString else { return nil }
     }
 }
 
@@ -85,9 +95,9 @@ enum SoftwareUpdateError: LocalizedError, Equatable {
         case .invalidVersion: return "このアプリのバージョンを読み取れませんでした。"
         case .invalidResponse: return "公式リリースの情報を取得できませんでした。時間をおいてもう一度お試しください。"
         case .rateLimited: return "GitHubの取得上限に達しました。時間をおいてもう一度お試しください。"
-        case .invalidChecksum: return "PKGに対応するSHA-256確認ファイルを読み取れませんでした。"
+        case .invalidChecksum: return "更新ファイルに対応するSHA-256確認ファイルを読み取れませんでした。"
         case .sizeMismatch: return "ダウンロードしたファイルサイズが公式リリースと一致しません。"
-        case .digestMismatch: return "PKGのSHA-256が公式リリースと一致しません。"
+        case .digestMismatch: return "更新ファイルのSHA-256が公式リリースと一致しません。"
         }
     }
 }

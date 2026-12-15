@@ -34,9 +34,16 @@ import Combine
         item.kind == .image && (textByFilename[item.filename]?.localizedStandardContains(search) == true)
     }
 
+    /// The paste panel may only preview the currently indexed, public rendering.
+    func renderedText(for item: CaptureItem) -> String? {
+        guard item.availableToPastePanel, activeFilenames.contains(item.filename) else { return nil }
+        return textByFilename[item.filename]
+    }
+
     func reconcile(_ items: [CaptureItem]) {
         let filenames = items.compactMap { item -> String? in
-            guard item.kind == .image, URL(fileURLWithPath: item.filename).lastPathComponent == item.filename else { return nil }
+            guard item.kind == .image, item.isProtectedSource != true,
+                  URL(fileURLWithPath: item.filename).lastPathComponent == item.filename else { return nil }
             return item.filename
         }
         let next = Set(filenames)

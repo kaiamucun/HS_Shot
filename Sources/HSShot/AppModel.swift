@@ -6,9 +6,11 @@ import Combine
 enum CapturePurpose { case standard, sharing, textRecognition }
 
 enum LibrarySection: String, CaseIterable {
+    case home = "ホーム"
     case all = "すべてのキャプチャ", images = "スクリーンショット", videos = "画面録画", favorites = "お気に入り", settings = "設定"
     var icon: String {
         switch self {
+        case .home: return "house.fill"
         case .all: return "square.grid.2x2"
         case .images: return "photo.on.rectangle"
         case .videos: return "video"
@@ -51,6 +53,13 @@ struct CaptureStorageError: LocalizedError {
     @AppStorage("recordAudio") var recordAudio = false
 
     var showWorkspace: () -> Void = {}
+    var openPastePanel: (PasteTab) -> Void = { _ in }
+    var showRecognizedText: (String) -> Void = { _ in }
+    var didCopy: () -> Void = {}
+    var readImageToImport: () -> Data? = { nil }
+    var willEditImage: () -> Void = {}
+    private var lastEditSession: UUID?
+    private var lastEditedItemID: UUID?
     var hideWorkspace: () -> Void = {}
     var restoreAfterCapture: (_ includeWorkspace: Bool) -> Void = { _ in }
     var showQuickPanel: (CaptureItem) -> Void = { _ in }
@@ -81,7 +90,8 @@ struct CaptureStorageError: LocalizedError {
     }
 
     var filteredItems: [CaptureItem] {
-        library.items.filter { item in
+        guard section != .home else { return [] }
+        return library.items.filter { item in
             let matchesSection = section == .all || section == .settings ||
                 (section == .images && item.kind == .image) || (section == .videos && item.kind == .video) ||
                 (section == .favorites && item.isFavorite)
@@ -102,7 +112,7 @@ struct CaptureStorageError: LocalizedError {
                 let result = try await captureService.capture(mode, delay: delay ?? captureDelay, purpose: purpose)
                 screenPermission = CGPreflightScreenCaptureAccess()
                 if let url = result {
-                    let item = try storeCapturedFile(url, title: Self.captureTitle())
+                    let item = try storeCapturedFile(url, title: Self.captureTitle(), protectedSource: purpose == .sharing)
                     selectedID = item.id
                     restoreAfterCapture(false)
                     captureFinished(item, purpose: purpose)
@@ -114,9 +124,9 @@ struct CaptureStorageError: LocalizedError {
 
     /// Keep the completed capture recoverable until both the media and metadata persist.
     @discardableResult
-    func storeCapturedFile(_ url: URL, title: String) throws -> CaptureItem {
+    func storeCapturedFile(_ url: URL, title: String, protectedSource: Bool = false) throws -> CaptureItem {
         let item: CaptureItem
-        do { item = try library.add(file: url, title: title) }
+        do { item = try library.add(file: url, title: title, protectedSource: protectedSource) }
         catch { throw CaptureStorageError(recoveryURL: url, underlyingError: error) }
         try? FileManager.default.removeItem(at: url)
         return item
@@ -131,7 +141,11 @@ struct CaptureStorageError: LocalizedError {
         case .standard:
             if autoCopy && item.kind == .image { copy(item, feedback: false) }
             if showQuickAccess { showQuickPanel(item) }
-            else { showWorkspace(); notify("ライブラリに保存しました") }
+            else {
+                if section == .home { section = .all }
+                showWorkspace()
+                notify("ライブラリに保存しました")
+            }
         }
     }
 
@@ -153,8 +167,15 @@ struct CaptureStorageError: LocalizedError {
     }
 
     func pasteImage() {
-        guard let image = NSImage(pasteboard: .general) else { notify("クリップボードに画像がありません"); return }
-        do { let item = try library.add(image: image, title: "ペーストした画像"); selectedID = item.id }
+        guard let data = readImageToImport(), let image = NSImage(data: data) else {
+            notify("コピー元と画像を確認できません。一時履歴ではパネルから編集できます。")
+            return
+        }
+        do {
+            let item = try library.add(image: image, title: "ペーストした画像")
+            selectedID = item.id
+            if section == .home { section = .all }
+        }
         catch { fail(error) }
     }
 
@@ -168,10 +189,40 @@ struct CaptureStorageError: LocalizedError {
         guard item.kind == .image else {
             NSWorkspace.shared.open(library.url(for: item)); return
         }
-        let preview = activeEditorPreviews.values.first(where: { $0.canResume(item) }) ?? previewForEditing(item)
+        let sharing = forSharing || item.isProtectedSource == true
+        let preview = activeEditorPreviews.values.first(where: { $0.canResume(item) }) ??
+            (sharing ? QuickAccessPreviewState(item: item) : previewForEditing(item))
         let document: EditorDocument
         do { document = try preview.prepareDocument(using: library, preferences: EditorPreferences(defaults: .standard)) }
         catch { showWorkspace(); fail(error); return }
+        presentEditor(document, preview: preview, forSharing: sharing)
+    }
+
+    // Keep a pasted image in memory until the user makes an edit. Only the
+    // established autosave/completion path may create a library entry.
+    func editCopiedImage(_ data: Data) throws {
+        guard let image = NSImage(data: data) else { throw LibraryError.invalidImage }
+        let item = CaptureItem(id: UUID(), title: "コピーした画像", filename: "", kind: .image, createdAt: Date(),
+                               width: Int(image.size.width), height: Int(image.size.height),
+                               byteCount: Int64(data.count), isFavorite: false, isProtectedSource: true)
+        let preview = QuickAccessPreviewState(item: item)
+        guard let document = preview.prepareDocument(image: image, preferences: EditorPreferences(defaults: .standard))
+        else { throw LibraryError.invalidImage }
+        presentEditor(document, preview: preview, forSharing: true)
+    }
+
+    func resumeEditor() -> Bool {
+        if let session = lastEditSession, EditorWindow.resume(session) { return true }
+        if let session = activeEditorPreviews.keys.first, EditorWindow.resume(session) { return true }
+        guard let item = library.items.first(where: { $0.id == lastEditedItemID }) ??
+                library.items.first(where: { $0.isDraft == true }) else { return false }
+        edit(item)
+        return true
+    }
+
+    private func presentEditor(_ document: EditorDocument, preview: QuickAccessPreviewState, forSharing: Bool) {
+        willEditImage()
+        lastEditSession = preview.sessionID
         activeEditorPreviews[preview.sessionID] = preview
         preview.isEditing = true
         refreshQuickPanels()
@@ -184,6 +235,10 @@ struct CaptureStorageError: LocalizedError {
         }, onClose: { [weak self] in
             self?.activeEditorPreviews.removeValue(forKey: preview.sessionID)
             preview.isEditing = false
+            if self?.lastEditSession == preview.sessionID { self?.lastEditedItemID = preview.item.id }
+            if forSharing, preview.item.editableProjectVersion != nil, preview.item.availableToPastePanel {
+                self?.showQuickPanel(preview.item)
+            }
             self?.refreshQuickPanels()
         })
     }
@@ -195,7 +250,8 @@ struct CaptureStorageError: LocalizedError {
         let project = try EditorProject(document: document, sourceTitle: sourceTitle)
         let saved: CaptureItem
         if let preview, preview.item.isDraft == true {
-            let draft = try library.saveDraft(image: image, project: project, title: "\(sourceTitle) — 編集中", replacing: preview.item.id)
+            let draft = try library.saveDraft(image: image, project: project, title: "\(sourceTitle) — 編集中",
+                                              replacing: preview.item.id, protectedSource: original.isProtectedSource == true)
             // If promotion fails, the latest saved draft remains recoverable and retryable.
             preview.replace(sourceID: preview.item.id, with: draft)
             saved = try library.finalizeDraft(draft.id, title: "\(sourceTitle) — 編集済み")
@@ -214,23 +270,27 @@ struct CaptureStorageError: LocalizedError {
         let current = preview.item
         let project = try EditorProject(document: document, sourceTitle: preview.sourceTitle, snapshot: document.autosaveSnapshot)
         let draft = try library.saveDraft(image: image, project: project, title: "\(preview.sourceTitle) — 編集中",
-                                         replacing: current.isDraft == true ? current.id : nil)
+                                         replacing: current.isDraft == true ? current.id : nil,
+                                         protectedSource: preview.originalItem.isProtectedSource == true)
         preview.replace(sourceID: current.id, with: draft)
         if selectedID == nil || selectedID == current.id { selectedID = draft.id }
         return draft
     }
 
     func copy(_ item: CaptureItem, feedback: Bool = true) {
+        guard item.isProtectedSource != true else { return }
         let pasteboard = NSPasteboard.general
         if item.kind == .image, let image = NSImage(contentsOf: library.url(for: item)) {
             pasteboard.clearContents(); pasteboard.writeObjects([image])
         } else {
             pasteboard.clearContents(); pasteboard.writeObjects([library.url(for: item) as NSURL])
         }
+        didCopy()
         if feedback { notify("コピーしました") }
     }
 
     func export(_ item: CaptureItem) {
+        guard item.isProtectedSource != true else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = item.title.replacingOccurrences(of: "/", with: "-") + "." + library.url(for: item).pathExtension
         panel.allowedContentTypes = item.kind == .image ? [.png] : [.mpeg4Movie, .quickTimeMovie]
@@ -248,6 +308,7 @@ struct CaptureStorageError: LocalizedError {
     }
 
     func pin(_ item: CaptureItem) {
+        guard item.isProtectedSource != true else { return }
         guard let image = NSImage(contentsOf: library.url(for: item)) else { return }
         showPin(image)
     }
@@ -274,27 +335,14 @@ struct CaptureStorageError: LocalizedError {
     }
 
     func recognize(_ item: CaptureItem) {
-        guard item.kind == .image, let image = NSImage(contentsOf: library.url(for: item)) else { return }
+        guard item.isProtectedSource != true, item.kind == .image,
+              let image = NSImage(contentsOf: library.url(for: item)) else { return }
         Task {
             do {
                 let text = try await ImageServices.recognizeText(in: image)
                 showWorkspace()
                 guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { notify("文字を検出できませんでした"); return }
-                let alert = NSAlert()
-                alert.messageText = "テキストを認識しました"
-                alert.informativeText = "日本語・英語をMac上で読み取りました。"
-                let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 500, height: 260))
-                let field = NSTextView(frame: scroll.bounds)
-                field.string = text; field.isEditable = false
-                field.isVerticallyResizable = true
-                field.autoresizingMask = [.width]
-                scroll.documentView = field; scroll.hasVerticalScroller = true
-                alert.accessoryView = scroll
-                alert.addButton(withTitle: "全文をコピー"); alert.addButton(withTitle: "閉じる")
-                if alert.runModal() == .alertFirstButtonReturn {
-                    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
-                    notify("テキストをコピーしました")
-                }
+                showRecognizedText(text)
             } catch { fail(error); showWorkspace() }
         }
     }
@@ -321,6 +369,7 @@ struct CaptureStorageError: LocalizedError {
                 if let url = try await recorder.stop() {
                     let item = try storeCapturedFile(url, title: "画面録画 \(Self.captureTitle())")
                     selectedID = item.id
+                    if section == .home { section = .videos }
                     closeActivityPanels(); showWorkspace(); notify("録画を保存しました")
                 }
             } catch { closeActivityPanels(); fail(error); showWorkspace() }

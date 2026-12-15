@@ -36,6 +36,10 @@ struct LibraryBackup: Codable {
 
 struct LibraryRecovery {
     let root: URL
+    // A media-only rescan must not turn a sharing original into a normal preview.
+    func protectionMarker(_ item: CaptureItem) -> URL {
+        root.appendingPathComponent(".protected-" + item.filename)
+    }
     var backupURL: URL { root.appendingPathComponent("library-backup.json") }
 
     var pendingURL: URL { root.appendingPathComponent("library-backup.pending") }
@@ -56,6 +60,12 @@ struct LibraryRecovery {
             ids.insert(item.id)
             names.insert(item.filename)
             return true
+        }.map { item in
+            guard item.isProtectedSource == nil,
+                  FileManager.default.fileExists(atPath: protectionMarker(item).path) else { return item }
+            var protected = item
+            protected.isProtectedSource = true
+            return protected
         }.sorted { $0.createdAt > $1.createdAt }
     }
 
@@ -141,6 +151,7 @@ struct LibraryRecovery {
             item.isDraft = true
             item.title = (header?.sourceTitle ?? "復元した画像") + " — 編集中"
         }
+        if FileManager.default.fileExists(atPath: protectionMarker(item).path) { item.isProtectedSource = true }
         return item
     }
 }

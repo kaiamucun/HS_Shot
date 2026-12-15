@@ -10,6 +10,8 @@ APP_DIR="$PROJECT_DIR/dist/HS Shot.app"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources" "$PROJECT_DIR/.build/HSShot.iconset"
 lipo -create "$ARM_PRODUCT_DIR/HSShot" "$INTEL_PRODUCT_DIR/HSShot" -output "$APP_DIR/Contents/MacOS/HSShot"
 cp "$PROJECT_DIR/Resources/Info.plist" "$APP_DIR/Contents/Info.plist"
+cp "$PROJECT_DIR/Sources/HSShot/Resources/ShotMascot.png" "$APP_DIR/Contents/Resources/ShotMascot.png"
+/usr/bin/install -m 755 "$PROJECT_DIR/scripts/install.sh" "$APP_DIR/Contents/Resources/install.sh"
 swift "$PROJECT_DIR/scripts/make-icon.swift" "$PROJECT_DIR/.build/icon-1024.png"
 for ICON_SIZE in 16 32 128 256 512; do
     sips -z "$ICON_SIZE" "$ICON_SIZE" "$PROJECT_DIR/.build/icon-1024.png" --out "$PROJECT_DIR/.build/HSShot.iconset/icon_${ICON_SIZE}x${ICON_SIZE}.png" >/dev/null

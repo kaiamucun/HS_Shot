@@ -7,6 +7,14 @@ import Combine
 enum EditorWindow {
     private static var controllers: [UUID: EditorWindowController] = [:]
 
+    static func resume(_ sessionID: UUID) -> Bool {
+        guard let window = controllers[sessionID]?.window else { return false }
+        window.deminiaturize(nil)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        return true
+    }
+
     @discardableResult
     static func open(sessionID: UUID, document: EditorDocument, title: String, forSharing: Bool = false,
                      onSave: @escaping (NSImage) throws -> Void,
@@ -294,7 +302,7 @@ private struct EditorWorkspace: View {
                         Spacer()
                         Text("\(Int(document.inspectorLineWidth)) px").font(.system(size: 11, design: .monospaced)).foregroundStyle(ShotTheme.muted)
                     }.padding(.top, 8)
-                    Slider(value: Binding(get: { document.inspectorLineWidth }, set: document.setLineWidth), in: 1...20, step: 1)
+                    Slider(value: Binding(get: { document.inspectorLineWidth }, set: { document.setLineWidth($0) }), in: 1...20, step: 1)
                 }
                 if [.text, .number].contains(inspectorTool) || (document.tool == .select && document.selectedAnnotationID == nil) {
                     HStack {
@@ -302,7 +310,7 @@ private struct EditorWorkspace: View {
                         Spacer()
                         Text("\(Int(document.inspectorFontSize)) px").font(.system(size: 11, design: .monospaced)).foregroundStyle(ShotTheme.muted)
                     }
-                    Slider(value: Binding(get: { document.inspectorFontSize }, set: document.setFontSize), in: 12...160, step: 1)
+                    Slider(value: Binding(get: { document.inspectorFontSize }, set: { document.setFontSize($0) }), in: 12...160, step: 1)
                 }
             }
             if document.tool == .select {
@@ -337,7 +345,7 @@ private struct EditorWorkspace: View {
                 HStack {
                     Text("余白").font(.system(size: 12))
                     Spacer()
-                    Picker("余白", selection: Binding(get: { document.state.padding }, set: document.setPadding)) {
+                    Picker("余白", selection: Binding(get: { document.state.padding }, set: { document.setPadding($0) })) {
                         ForEach(Array(Set([0, 16, 32, 64, 96, 128, document.state.padding])).sorted(), id: \.self) { Text("\($0) px").tag($0) }
                     }.labelsHidden().frame(width: 96)
                 }

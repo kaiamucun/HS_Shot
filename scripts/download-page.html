@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="x-dns-prefetch-control" content="off">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; base-uri 'none'; form-action 'none'">
+  <title>HS Shot v@@VERSION@@ 正式版をダウンロード｜Mac用コピー履歴とスクリーンショット</title>
+  <style>
+    :root {
+      --ink: #20304c;
+      --muted: #52637e;
+      --blue: #235bc4;
+      --accent: #2e6edd;
+      --sky: #f1f6ff;
+      --line: #d6e1f1;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; color: var(--ink); background: white;
+      font: 16px/1.85 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
+      overflow-wrap: anywhere; line-break: strict;
+    }
+    h1, h2, p, figure, dl, dd, ol { margin: 0; }
+    h1, h2 { line-height: 1.3; font-feature-settings: "palt"; }
+    h1 { margin: 16px 0 22px; font-size: clamp(36px, 5.05vw, 62px); font-weight: 800; }
+    h2 { font-size: clamp(24px, 2.6vw, 32px); }
+    a { color: var(--blue); text-underline-offset: 4px; }
+    a:hover { text-decoration-thickness: 2px; }
+    :focus-visible { outline: 3px solid var(--blue); outline-offset: 5px; }
+    svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .wrap { width: min(1080px, 90%); margin-inline: auto; }
+    header, nav, .brand, .files, .download, figcaption, footer { display: flex; align-items: center; }
+    header, footer { justify-content: space-between; gap: 12px; }
+    header { padding-block: 18px; }
+    .brand { gap: 8px; font-size: 23px; font-weight: 750; letter-spacing: -.035em; }
+    nav { gap: clamp(16px, 3vw, 38px); font-size: 14px; font-weight: 600; }
+    nav a { color: var(--ink); text-decoration: none; }
+    nav a:hover { color: var(--blue); text-decoration: underline; }
+    .hero {
+      display: grid; grid-template-columns: 57% 43%; align-items: center;
+      padding-block: clamp(42px, 5vw, 66px) clamp(64px, 7vw, 88px);
+    }
+    .release { color: var(--blue); font-size: 15px; font-weight: 700; }
+    .intro { font-size: clamp(15px, 1.5vw, 18px); }
+    .files { flex-wrap: wrap; gap: 13px 22px; margin: 30px 0 13px; font-size: 14px; }
+    .download {
+      justify-content: center; gap: 10px; padding: 14px 24px;
+      background: var(--blue); color: white; border-radius: 13px;
+      font-size: 17px; font-weight: 700; line-height: 1.6; text-decoration: none;
+    }
+    .download:hover { background: #184aab; }
+    .download small { font-size: 13px; font-weight: 500; }
+    .requirements, .signature, footer { color: var(--muted); font-size: 14px; }
+    figure {
+      position: relative; width: 100%; aspect-ratio: 1.1;
+      display: grid; place-items: center;
+      background: radial-gradient(#cfddf7 1px, transparent 1.5px) center/16px 16px;
+    }
+    .selection {
+      width: 78%; height: 86%; position: relative; border: 2px solid var(--accent);
+      background: var(--sky); display: grid; place-items: center;
+    }
+    .selection img { position: absolute; height: 94%; width: 98%; object-fit: contain; }
+    .selection::before, .selection::after, .selection i::before, .selection i::after {
+      content: ""; position: absolute; width: 11px; height: 11px;
+      border: 2px solid var(--accent); background: white; border-radius: 3px;
+    }
+    .selection::before { left: -8px; top: -8px; }
+    .selection::after { right: -8px; top: -8px; }
+    .selection i::before { left: -8px; bottom: -8px; }
+    .selection i::after { right: -8px; bottom: -8px; }
+    .cursor { position: absolute; width: 12%; right: 1%; bottom: -4%; fill: var(--ink); stroke: white; }
+    figcaption {
+      position: absolute; left: 0; bottom: 1%; gap: 4px; padding: 9px 13px;
+      background: white; border: 1px solid var(--line); border-radius: 12px;
+      box-shadow: 0 6px 18px #20304c16; font-size: 14px; font-weight: 600;
+    }
+    kbd { font: 600 1em/1.6 -apple-system, sans-serif; white-space: nowrap; }
+    figcaption kbd {
+      width: 1.8em; text-align: center; border: 1px solid var(--line);
+      border-bottom-width: 2px; border-radius: 5px;
+    }
+    figcaption kbd:last-child { margin-right: 4px; }
+    .setup { background: var(--sky); }
+    .tour {
+      display: grid; grid-template-columns: 27% minmax(0, 1fr); gap: 5%;
+      align-items: start; border-top: 1px solid var(--line);
+      padding-block: clamp(36px, 5vw, 64px); scroll-margin-top: 12px;
+    }
+    .tour h2 { margin: 8px 0 16px; }
+    .tour p:not(.release) { color: var(--muted); line-height: 1.8; }
+    .tour video {
+      display: block; width: 100%; height: auto; aspect-ratio: 16/9; border-radius: 14px;
+      background: #192b48; box-shadow: 0 12px 36px #20304c18; overflow: hidden;
+    }
+    .tour details { margin-top: 20px; font-size: 14px; }
+    .section {
+      padding-block: clamp(46px, 5vw, 72px); display: grid;
+      grid-template-columns: 32% minmax(0, 1fr); gap: 4%;
+    }
+    ol { padding-left: 1.55em; }
+    li { padding-left: .35em; margin-bottom: 9px; }
+    li::marker { font-weight: 700; color: var(--blue); }
+    .signature { margin: 8px 0 22px; }
+    .signature span { display: inline-block; }
+    .intro { text-wrap: balance; }
+    details { border-top: 1px solid var(--line); }
+    summary { padding-block: 13px; font-weight: 650; cursor: pointer; color: var(--blue); }
+    details p { font-size: 15px; margin-bottom: 14px; }
+    code {
+      display: block; background: white; padding: 12px 16px; margin-bottom: 18px;
+      border-radius: 8px; font: 13px/1.8 Menlo, monospace;
+      user-select: all; -webkit-user-select: all;
+    }
+    dt { font-weight: 700; font-size: 19px; line-height: 1.55; }
+    dd { color: var(--muted); margin-top: 5px; }
+    dd + dt { margin-top: 24px; }
+    footer { border-top: 1px solid var(--line); padding-block: 22px 32px; flex-wrap: wrap; }
+    @media (max-width: 850px) {
+      .files { align-items: flex-start; flex-direction: column; }
+      .section { grid-template-columns: 29% minmax(0, 1fr); }
+    }
+    @media (max-width: 720px) {
+      .brand { font-size: 19px; gap: 4px; }
+      .brand img { width: 36px; height: 36px; }
+      nav { font-size: 13px; gap: 12px; }
+      .hero { grid-template-columns: minmax(0, 1fr); text-align: center; padding-block: 32px 46px; gap: 26px; }
+      h1 { font-size: clamp(26px, 8.8vw, 44px); margin: 12px 0 16px; }
+      .files { align-items: center; margin: 22px 0 7px; gap: 10px; }
+      .download { font-size: 16px; padding-inline: 16px; gap: 8px; }
+      .requirements { font-size: 13px; }
+      figure { max-width: 312px; margin-inline: auto; }
+      figcaption { padding: 6px 9px; font-size: 12px; }
+      .section { display: block; }
+      .tour { display: flex; flex-direction: column; gap: 18px; }
+      .tour > div { width: 100%; }
+      .tour video { border-radius: 9px; }
+      .tour details { margin-top: 12px; }
+      nav { flex-wrap: wrap; justify-content: flex-end; }
+      .brand { flex-shrink: 0; }
+      h2 { margin-bottom: 21px; }
+      footer { justify-content: center; }
+    }
+  </style>
+</head>
+<body>
+  <header class="wrap">
+    <div class="brand"><img width="46" height="46" src="data:image/png;base64,@@ICON@@" alt="">HS Shot</div>
+    <nav aria-label="ページ内">
+      <a href="#video">動画</a>
+      <a href="#install">インストール</a>
+      <a href="#start">使い方</a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero wrap" aria-labelledby="headline">
+      <div>
+        <p class="release">Mac版 v@@VERSION@@ 正式版</p>
+        <h1 id="headline">コピーも、スクショも。<br>すぐに、もう一度。</h1>
+        <p class="intro">コピーした文章や画像内の文字を検索。<br>必要な部分だけ、作業中のアプリに貼り付け。</p>
+        <div class="files">
+          <a class="download" href="@@BASE@@.dmg" download>
+            <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+            DMGをダウンロード <small>@@SIZE@@ MB</small>
+          </a>
+          <a href="@@BASE@@.dmg.sha256" download target="_blank" rel="noopener" aria-label="DMGのSHA-256 照合ファイル">SHA-256 照合ファイル</a>
+        </div>
+        <p class="requirements">macOS 14以降（Apple Silicon / Intel）</p>
+        <p class="signature">ローカル署名です。<span>Appleの公証は受けていません。</span></p>
+      </div>
+      <figure>
+        <div class="selection">
+          <img src="data:image/png;base64,@@MASCOT@@" alt="範囲選択の枠に収まったHS Shotのマスコット、わんころ">
+          <i aria-hidden="true"></i>
+        </div>
+        <svg class="cursor" viewBox="0 0 42 48" aria-hidden="true">
+          <path d="M3 3 37 25 23 27 31 41 24 45 16 30 6 41Z"/>
+        </svg>
+        <figcaption><kbd>⌘</kbd><kbd>⇧</kbd><kbd>2</kbd>範囲を撮影</figcaption>
+      </figure>
+    </section>
+    <section class="tour wrap" id="video" aria-labelledby="video-heading">
+      <div>
+        <p class="release">38秒 · 日本語音声と字幕</p>
+        <h2 id="video-heading">動画で見る<br>HS Shotの使い方</h2>
+        <p id="video-description">わんころと一緒に、撮影する範囲を選んでみましょう。矢印の入れ方や、コピーした文章を探してまとめて貼り付ける手順も紹介します。</p>
+        <p class="signature">v1.5のサンプル画面を使った操作例です。</p>
+      </div>
+      <div>
+        <video id="demo" width="1440" height="810" controls playsinline preload="none"
+               poster="data:image/jpeg;base64,@@POSTER@@" aria-labelledby="video-heading" aria-describedby="video-description">
+          <source src="data:video/mp4;base64,@@VIDEO@@" type="video/mp4">
+          動画を再生できない場合は、下の「動画の内容を読む」を開いてください。
+        </video>
+        <details>
+          <summary>動画の内容を読む</summary>
+          <p>こんにちは、わんころです！ HS Shotの使い方をご案内します。</p>
+          <p>まずは範囲を選ぶ練習です。わんころを囲むようにドラッグしてみましょう。</p>
+          <p>撮影は <kbd>⌘⇧2</kbd>。左下のプレビューを開いて、矢印や文字を加えます。</p>
+          <p>保存した文章は「コピー履歴」から。「会議」で検索して、必要な文章を見つけます。複数の項目を選んで好きな順番に並べると、まとめて貼り付けられます。</p>
+          <p>よく使う文章はスニペットに登録。日付や宛名も差し込めます。</p>
+        </details>
+      </div>
+    </section>
+    <section class="setup" id="install" aria-labelledby="install-heading">
+      <div class="section wrap">
+        <h2 id="install-heading">インストール方法</h2>
+        <div>
+          <ol>
+            <li>HS Shotが起動中なら、録画を止めて <kbd>⌘Q</kbd> で終了します。</li>
+            <li>このページと同じフォルダの「@@BASE@@.dmg」を開き、HS Shotを「Applications」へドラッグします。</li>
+            <li>DMGを取り出し、「アプリケーション」からHS Shotを開きます。</li>
+          </ol>
+          <p class="signature">初めて使う方には、わんころが操作をご案内します。「ヘルプ」→「チュートリアルを開く」から、いつでも見直せます。</p>
+          <details>
+            <summary>ターミナルでインストールする</summary>
+            <p>HS ShotのDMGは今回のものだけを開き、ドラッグの代わりに次の1行を実行します。インストール先は /Applications です。</p>
+            <code>/bin/zsh -f '/Volumes/HS Shot/HS Shot.app/Contents/Resources/install.sh' --local</code>
+          </details>
+          <details>
+            <summary>ZIP版を入手する</summary>
+            <p><a href="@@BASE@@.zip" download>@@BASE@@.zip</a>　<a href="@@BASE@@.zip.sha256" download target="_blank" rel="noopener" aria-label="ZIPのSHA-256 照合ファイル">SHA-256 照合ファイル</a></p>
+          </details>
+          <details>
+            <summary>ダウンロードしたファイルを照合する</summary>
+            <p>DMGと対応するSHA-256照合ファイルを同じフォルダに保存します。ターミナルでそのフォルダを開き、次のコマンドを実行してください。</p>
+            <code>shasum -a 256 -c @@BASE@@.dmg.sha256</code>
+            <p>ZIP版の場合はこちらを使います。</p>
+            <code>shasum -a 256 -c @@BASE@@.zip.sha256</code>
+          </details>
+        </div>
+      </div>
+    </section>
+    <section class="section wrap" id="start" aria-labelledby="start-heading">
+      <h2 id="start-heading">最初に試すこと</h2>
+      <dl>
+        <dt>前にコピーした文章を貼り付ける</dt>
+        <dd>「コピー履歴」で「自動収集」をオンにした後のコピーが残ります。履歴の「設定」で <kbd>⌘⇧V</kbd> を割り当てると、別のアプリからも履歴を呼び出せます。どちらも初期設定はオフです。</dd>
+        <dd><kbd>↑↓</kbd> で選び、<kbd>Return</kbd> で貼り付けます。自動貼り付けにはアクセシビリティの許可が必要です。許可しない場合は「コピー」を押し、貼り付け先で <kbd>⌘V</kbd> を使います。</dd>
+        <dt>よく使う文面を定型文にする</dt>
+        <dd>「スニペット」に文章や画像を登録できます。宛名や日付を差し込めば、使うたびに書き直す手間が省けます。</dd>
+        <dt>ダウンロードしたファイルを探す</dt>
+        <dd>「最近のファイル」で「ダウンロード」などのフォルダを追加します。新しいファイルを一覧から選んで、そのまま貼り付けられます。</dd>
+        <dt>スクショに矢印や文字を入れる</dt>
+        <dd>macOSの「画面収録」を許可し、必要に応じてHS Shotを再起動します。<kbd>⌘⇧2</kbd> で範囲を撮影し、左下のプレビューをクリックすると、矢印や文字を追加できます。</dd>
+      </dl>
+    </section>
+  </main>
+  <footer class="wrap">
+    <span>HS Shot v@@VERSION@@</span>
+    <a href="https://hs-shot-download.kaiyamucun526.chatgpt.site/#guide" rel="noreferrer">操作ガイドをオンラインで見る</a>
+  </footer>
+</body>
+</html>

@@ -14,6 +14,8 @@ import UserNotifications
     private var captureHiddenWindows: [NSWindow] = []
     private var hotKeys: [EventHotKeyRef] = []
     private var hotKeyHandler: EventHandlerRef?
+    private var pastePanel: PastePanelController?
+    private let tutorial = TutorialSession()
     private var subscriptions = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -23,6 +25,7 @@ import UserNotifications
         do {
             let root = ProcessInfo.processInfo.environment["HSSHOT_LIBRARY_PATH"].map { URL(fileURLWithPath: $0) }
             model = AppModel(library: try LibraryStore(root: root))
+            model.section = .home
         } catch {
             let alert = NSAlert(error: error); alert.runModal(); NSApp.terminate(nil); return
         }
@@ -57,9 +60,29 @@ import UserNotifications
             self.model.errorMessage = message; self.showMainWindow()
         }.store(in: &subscriptions)
 
+        let pastePanel = PastePanelController(model: model, store: ClipboardStore(),
+            snippets: SnippetStore(), shortcuts: PasteShortcuts())
+        self.pastePanel = pastePanel
+        model.openPastePanel = { [weak pastePanel] tab in pastePanel?.show(tab) }
+        model.showRecognizedText = { [weak pastePanel] text in
+            pastePanel?.show(.editor)
+            pastePanel?.beginText(text, title: "画像の認識結果")
+        }
+        model.didCopy = { [weak pastePanel] in pastePanel?.store.ignoreCurrentChange() }
+        model.readImageToImport = { [weak pastePanel] in
+            guard let pastePanel, !pastePanel.store.temporary else { return nil }
+            return pastePanel.previous()?.imageData
+        }
         buildMainMenu()
         buildStatusMenu()
         registerHotKeys()
+        // Fixture builds must not initialize the user's clipboard, Keychain
+        // collections, cloud synchronization or keyboard observation.
+        let isFixture = ProcessInfo.processInfo.environment["HSSHOT_LIBRARY_PATH"] != nil ||
+            ProcessInfo.processInfo.environment["HSSHOT_IMPORT_FIXTURE"] != nil
+        if !isFixture { pastePanel.start() }
+        tutorial.start(isFixture: isFixture, hasLibrary: model.library.hasCatalog,
+                       screenPermission: model.screenPermission)
         mainWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 800),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         mainWindow.title = "HS Shot"
@@ -69,7 +92,7 @@ import UserNotifications
         mainWindow.minSize = NSSize(width: 1020, height: 700)
         mainWindow.backgroundColor = NSColor(ShotTheme.background)
         mainWindow.appearance = NSAppearance(named: .aqua)
-        mainWindow.contentView = NSHostingView(rootView: WorkspaceView(model: model).padding(.top, 24).background(ShotTheme.background))
+        mainWindow.contentView = NSHostingView(rootView: WorkspaceView(model: model, tutorial: tutorial, paste: pastePanel))
         mainWindow.isReleasedWhenClosed = false
         mainWindow.delegate = self
         mainWindow.center()
@@ -98,6 +121,10 @@ import UserNotifications
     func applicationDidBecomeActive(_ notification: Notification) {
         model?.screenPermission = CGPreflightScreenCaptureAccess()
     }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        pastePanel?.resignActive()
+    }
     private func checkCaptureBeforeUpdate() throws {
         guard !model.isBusy, !model.recorder.isRecording, !model.recorder.isFinishing, !model.scrollingActive else {
             throw UpdateInstallError.captureInProgress
@@ -108,9 +135,13 @@ import UserNotifications
         model.isBusy = true
         defer { model.isBusy = false }
         try EditorWindow.flushAutosaves()
-        let installer = URL(fileURLWithPath: "/System/Library/CoreServices/Installer.app")
-        _ = try await NSWorkspace.shared.open([package], withApplicationAt: installer,
-                                              configuration: NSWorkspace.OpenConfiguration())
+        if package.pathExtension == "dmg" {
+            _ = try await NSWorkspace.shared.open(package, configuration: NSWorkspace.OpenConfiguration())
+        } else {
+            let installer = URL(fileURLWithPath: "/System/Library/CoreServices/Installer.app")
+            _ = try await NSWorkspace.shared.open([package], withApplicationAt: installer,
+                                                  configuration: NSWorkspace.OpenConfiguration())
+        }
         // The normal quit path also flushes changes made while Installer was opening.
         NSApp.terminate(nil)
     }
@@ -120,6 +151,11 @@ import UserNotifications
         return true
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    func applicationWillTerminate(_ notification: Notification) {
+        pastePanel?.stop()
+        hotKeys.forEach { UnregisterEventHotKey($0) }
+        if let hotKeyHandler { RemoveEventHandler(hotKeyHandler) }
+    }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if model.recorder.isRecording || model.recorder.isFinishing {
             let alert = NSAlert()
@@ -146,6 +182,7 @@ import UserNotifications
         refreshQuickPanels()
     }
     private func hideForCapture() {
+        pastePanel?.prepareForCapture()
         // Editors and floating pins are independent AppKit windows. Capture every
         // visible app window, keeping its order so they can be restored afterward.
         let ordered = NSApp.orderedWindows.filter(\.isVisible)
@@ -180,6 +217,7 @@ import UserNotifications
         let file = NSMenuItem(); menu.addItem(file); file.submenu = NSMenu(title: "ファイル")
         file.submenu?.addItem(withTitle: "画像・動画を読み込む…", action: #selector(importFile), keyEquivalent: "o")
         file.submenu?.addItem(withTitle: "ライブラリを表示", action: #selector(openLibrary), keyEquivalent: "1")
+        if let submenu = file.submenu { addPasteItems(to: submenu) }
         let edit = NSMenuItem(); menu.addItem(edit); edit.submenu = NSMenu(title: "編集")
         edit.submenu?.addItem(withTitle: "取り消す", action: Selector(("undo:")), keyEquivalent: "z")
         let redo = edit.submenu?.addItem(withTitle: "やり直す", action: Selector(("redo:")), keyEquivalent: "z"); redo?.keyEquivalentModifierMask = [.command, .shift]
@@ -192,6 +230,12 @@ import UserNotifications
         windowMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         windowMenu.addItem(withTitle: "閉じる", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         NSApp.windowsMenu = windowMenu
+        let help = NSMenuItem()
+        menu.addItem(help)
+        let helpMenu = NSMenu(title: "ヘルプ")
+        help.submenu = helpMenu
+        helpMenu.addItem(withTitle: "チュートリアルを開く", action: #selector(showTutorial), keyEquivalent: "").target = self
+        NSApp.helpMenu = helpMenu
         NSApp.mainMenu = menu
     }
 
@@ -212,6 +256,8 @@ import UserNotifications
             item.target = self
         }
         share.submenu = shareMenu
+        addPasteItems(to: menu)
+        menu.addItem(.separator())
         menu.addItem(withTitle: "ライブラリを表示", action: #selector(openLibrary), keyEquivalent: "")
         menu.addItem(withTitle: "設定…", action: #selector(settings), keyEquivalent: "")
         menu.addItem(.separator())
@@ -256,6 +302,19 @@ import UserNotifications
         return image
     }
 
+    private func addPasteItems(to menu: NSMenu) {
+        menu.addItem(.separator())
+        for (title, action) in [("コピー履歴", #selector(openHistory)), ("スニペット", #selector(openSnippets)),
+                                ("編集を再開", #selector(resumeEdit)), ("スポイト", #selector(sampleColor))] {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
+    }
+
+    @objc private func openHistory() { pastePanel?.show(.history) }
+    @objc private func openSnippets() { pastePanel?.show(.snippets) }
+    @objc private func resumeEdit() { pastePanel?.resume() }
+    @objc private func sampleColor() { pastePanel?.pickColor() }
+
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(checkForUpdates): return !model.updates.isChecking && !model.updates.isDownloading
@@ -277,18 +336,31 @@ import UserNotifications
 
     private func registerHotKeys() {
         var handler: EventHandlerRef?
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        var events = [kEventHotKeyPressed, kEventHotKeyReleased].map {
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
+        }
         let pointer = Unmanaged.passUnretained(self).toOpaque()
         InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
             guard let event, let context else { return OSStatus(eventNotHandledErr) }
             var key = EventHotKeyID()
             let status = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &key)
             guard status == noErr else { return status }
+            guard key.signature == 0x48535348 else { return OSStatus(eventNotHandledErr) }
             let delegate = Unmanaged<AppDelegate>.fromOpaque(context).takeUnretainedValue()
             let id = key.id
-            Task { @MainActor in delegate.handleHotKey(id) }
+            let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
+            if id == PasteAction.history.rawValue {
+                // The application event target runs on the main event loop.
+                // Process V before AppKit can deliver the modifier release.
+                let timestamp = GetEventTime(event)
+                MainActor.assumeIsolated {
+                    delegate.pastePanel?.handleShortcut(.history, pressed: pressed, at: timestamp)
+                }
+            } else if pressed {
+                Task { @MainActor in delegate.handleHotKey(id) }
+            }
             return noErr
-        }, 1, &spec, pointer, &handler)
+        }, events.count, &events, pointer, &handler)
         hotKeyHandler = handler
         var unavailable: [String] = []
         for (id, key, label) in [(UInt32(1), kVK_ANSI_2, "⌘⇧2"), (2, kVK_ANSI_6, "⌘⇧6"), (3, kVK_ANSI_7, "⌘⇧7"), (4, kVK_ANSI_8, "⌘⇧8"), (5, kVK_ANSI_9, "⌘⇧9")] {
@@ -299,6 +371,7 @@ import UserNotifications
         if !unavailable.isEmpty { model.notify("ショートカット競合: \(unavailable.joined(separator: ", "))。メニューバーから操作できます。") }
     }
     private func handleHotKey(_ id: UInt32) {
+        if let action = PasteAction(rawValue: id) { pastePanel?.handleShortcut(action); return }
         switch id {
         case 1: captureArea()
         case 2: captureScreen()
@@ -388,7 +461,12 @@ import UserNotifications
     @objc private func toggleRecording() { if model.recorder.isRecording { model.stopRecording() } else { model.startRecording() } }
     @objc private func openLibrary() { showMainWindow() }
     @objc private func importFile() { model.importFiles() }
-    @objc private func settings() { model.section = .settings; showMainWindow() }
+    @objc private func settings() { tutorial.dismiss(); model.section = .settings; showMainWindow() }
+    @objc private func showTutorial() {
+        guard !model.isBusy else { return }
+        showMainWindow()
+        tutorial.replay()
+    }
     @objc private func about() {
         NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "HS Shot", .credits: NSAttributedString(string: "撮る。整える。伝わる。\nmacOS専用 · ローカルで完結")])
     }

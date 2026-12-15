@@ -4,7 +4,7 @@ import UserNotifications
 
 @MainActor
 final class AppUpdateController: ObservableObject {
-    static let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.4.1"
+    static let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.5.0"
     private static let interval: TimeInterval = 6 * 60 * 60
 
     @Published private(set) var availableVersion: String?
@@ -35,6 +35,13 @@ final class AppUpdateController: ObservableObject {
     private let notify: (String) async throws -> Void
     private let requestPermission: () async throws -> Bool
     private var release: SoftwareUpdateRelease?
+    var usesDiskImage: Bool { release?.isDiskImage == true }
+    var commandVersion: String? { release?.hasCommandArchive == true ? release?.version : nil }
+    var installNotice: String {
+        usesDiskImage
+            ? "ダウンロード後に下書きを保存し、DMGを開いてHS Shotを終了します。アプリをApplicationsにドラッグしてください。"
+            : "ダウンロード後は編集中の下書きを保存し、インストーラを開いてHS Shotを終了します。"
+    }
     private var started = false
     private var checkingAutomatically = false
     private var lastAttempt: Date?
@@ -172,7 +179,7 @@ final class AppUpdateController: ObservableObject {
                     try? FileManager.default.removeItem(at: package)
                     throw error
                 }
-                message = "インストーラの案内に沿って更新してください。"
+                message = release.isDiskImage ? "HS ShotをApplicationsへドラッグして更新してください。" : "インストーラの案内に沿って更新してください。"
             } catch { message = "アップデートを開始できませんでした。\(error.localizedDescription)" }
         }
     }

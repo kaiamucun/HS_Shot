@@ -26,8 +26,8 @@ final class SoftwareUpdateServiceTests: XCTestCase {
 
     private func release(_ version: String, prerelease: Bool = false, draft: Bool = false,
                          checksumName: String? = nil, packageSource: String? = nil, packageSize: Int? = nil,
-                         packageState: String = "uploaded", manifest: Data? = nil) -> [String: Any] {
-        let name = "HS-Shot-" + version + ".pkg"
+                         packageState: String = "uploaded", manifest: Data? = nil, format: String = "pkg") -> [String: Any] {
+        let name = "HS-Shot-" + version + "." + format
         let prefix = repository + "/releases/download/v" + version + "/"
         let manifestName = checksumName ?? name + ".sha256"
         let data = manifest ?? checksum(for: name, bytes: bytes)
@@ -67,6 +67,52 @@ final class SoftwareUpdateServiceTests: XCTestCase {
         XCTAssertEqual(result?.releaseURL.absoluteString, repository + "/releases/tag/v1.10.0")
         let none = try await updates.check(currentVersion: "1.10.0")
         XCTAssertNil(none)
+    }
+
+    func testDiskImageWorksWithoutPKGAndIsPreferredWhenBothArePublished() async throws {
+        let dmg = release("1.5.0", format: "dmg")
+        let pkg = release("1.5.0")
+        let zip = release("1.5.0", format: "zip")
+        var combined = dmg
+        combined["assets"] = try [dmg, pkg, zip].flatMap { try XCTUnwrap($0["assets"] as? [[String: Any]]) }
+        for (candidate, hasCommand) in [(dmg, false), (combined, true)] {
+            let updates = try service([candidate])
+            let result = try await updates.check(currentVersion: "1.4.1")
+            let next = try XCTUnwrap(result)
+            XCTAssertTrue(next.isDiskImage)
+            XCTAssertEqual(next.hasCommandArchive, hasCommand)
+            let diskImage = try await updates.download(next)
+            XCTAssertEqual(diskImage.lastPathComponent, "HS-Shot-1.5.0.dmg")
+            XCTAssertEqual(try Data(contentsOf: diskImage), bytes)
+        }
+    }
+
+    func testDamagedDiskImageManifestAndUntrustedLinksCannotPassAsUpdates() async throws {
+        let invalid = release("1.5.1", manifest: checksum(for: "HS-Shot-1.5.1.pkg", bytes: bytes), format: "dmg")
+        let updates = try service([invalid, release("1.6.0", packageSource: "https://example.com/HS-Shot-1.6.0.dmg", format: "dmg"),
+                                   release("1.7.0", checksumName: "incomplete.sha256", format: "dmg")])
+        let result = try await updates.check(currentVersion: "1.4.1")
+        let candidate = try XCTUnwrap(result)
+        XCTAssertEqual(candidate.version, "1.5.1")
+        do {
+            _ = try await updates.download(candidate)
+            XCTFail("A PKG checksum cannot identify a disk image")
+        } catch let error as SoftwareUpdateError { XCTAssertEqual(error, .invalidChecksum) }
+    }
+
+    func testIncompleteDiskImageAndWrongCommandArchiveKeepLegacyPackageWorking() async throws {
+        let pkg = release("1.5.0")
+        let dmg = release("1.5.0", packageState: "starter", format: "dmg")
+        let zip = release("1.5.0", packageSource: "https://example.com/zip", format: "zip")
+        var combined = pkg
+        combined["assets"] = try [pkg, dmg, zip].flatMap { try XCTUnwrap($0["assets"] as? [[String: Any]]) }
+        let updates = try service([combined])
+        let result = try await updates.check(currentVersion: "1.4.1")
+        let next = try XCTUnwrap(result)
+        XCTAssertFalse(next.isDiskImage)
+        XCTAssertFalse(next.hasCommandArchive)
+        let file = try await updates.download(next)
+        XCTAssertEqual(file.pathExtension, "pkg")
     }
 
     func testChecksFurtherPagesForHigherNumericVersion() async throws {

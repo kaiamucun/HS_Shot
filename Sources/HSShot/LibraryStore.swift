@@ -16,6 +16,14 @@ struct CaptureItem: Identifiable, Codable, Hashable {
     var isFavorite: Bool
     var editableProjectVersion: Int? = nil
     var isDraft: Bool? = nil
+    // nil means an older catalog without provenance. Never offer unknown
+    // originals in the paste panel, even if their title looks innocuous.
+    var isProtectedSource: Bool? = nil
+
+    var availableToPastePanel: Bool {
+        kind == .image && isDraft != true &&
+            (isProtectedSource == false || (isProtectedSource == nil && editableProjectVersion != nil))
+    }
 }
 
 enum LibraryError: LocalizedError {
@@ -38,6 +46,7 @@ final class LibraryStore: ObservableObject {
     private var backup: LibraryBackup?
     private var retryBackupLoad = false
     private var indexURL: URL { root.appendingPathComponent("library.json") }
+    var hasCatalog: Bool { FileManager.default.fileExists(atPath: indexURL.path) }
 
     init(root: URL? = nil) throws {
         self.root = root ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -176,12 +185,13 @@ final class LibraryStore: ObservableObject {
           catch { throw EditorProjectError.invalidData }
     }
 
-    @discardableResult func add(image: NSImage, title: String) throws -> CaptureItem {
+    @discardableResult func add(image: NSImage, title: String, protectedSource: Bool = false) throws -> CaptureItem {
         guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
               let data = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else {
             throw LibraryError.invalidImage
         }
-        return try persist(data: data, ext: "png", kind: .image, title: title, width: cg.width, height: cg.height)
+        return try persist(data: data, ext: "png", kind: .image, title: title, width: cg.width, height: cg.height,
+                           protectedSource: protectedSource)
     }
 
     @discardableResult func add(image: NSImage, project: EditorProject, title: String) throws -> CaptureItem {
@@ -202,7 +212,7 @@ final class LibraryStore: ObservableObject {
     /// are complete, so a failed save cannot damage the last recoverable draft.
     @discardableResult
     func saveDraft(image: NSImage, project: EditorProject, title: String,
-                   replacing draftID: UUID? = nil) throws -> CaptureItem {
+                   replacing draftID: UUID? = nil, protectedSource: Bool = false) throws -> CaptureItem {
         let previous: CaptureItem?
         if let draftID {
             guard let item = items.first(where: { $0.id == draftID }), item.isDraft == true,
@@ -225,10 +235,12 @@ final class LibraryStore: ObservableObject {
             filename: "\(generation.uuidString).png", kind: .image,
             createdAt: previous?.createdAt ?? Date(), width: cg.width, height: cg.height,
             byteCount: Int64(imageData.count) + Int64(projectData.count), isFavorite: previous?.isFavorite ?? false,
-            editableProjectVersion: EditorProject.currentSchemaVersion, isDraft: true)
+            editableProjectVersion: EditorProject.currentSchemaVersion, isDraft: true,
+            isProtectedSource: protectedSource || previous?.isProtectedSource == true)
         let imageURL = url(for: item)
         let projectURL = editableProjectURL(for: item)
         do {
+            if item.isProtectedSource == true { try Data().write(to: recovery.protectionMarker(item), options: .atomic) }
             try imageData.write(to: imageURL, options: .atomic)
             try projectData.write(to: projectURL, options: .atomic)
             var next = items
@@ -239,6 +251,7 @@ final class LibraryStore: ObservableObject {
         } catch {
             try? FileManager.default.removeItem(at: imageURL)
             try? FileManager.default.removeItem(at: projectURL)
+            try? FileManager.default.removeItem(at: recovery.protectionMarker(item))
             throw error
         }
         // The published generation is already durable; orphan cleanup must never turn
@@ -254,12 +267,14 @@ final class LibraryStore: ObservableObject {
               next[index].kind == .image, next[index].editableProjectVersion == EditorProject.currentSchemaVersion,
               ownedMediaURL(for: next[index]) != nil else { throw LibraryError.invalidDraft }
         next[index].isDraft = nil
+        next[index].isProtectedSource = false
         next[index].title = title
         try commit(next)
+        try? FileManager.default.removeItem(at: recovery.protectionMarker(next[index]))
         return next[index]
     }
 
-    @discardableResult func add(file: URL, title: String? = nil) throws -> CaptureItem {
+    @discardableResult func add(file: URL, title: String? = nil, protectedSource: Bool = false) throws -> CaptureItem {
         guard FileManager.default.fileExists(atPath: file.path) else { throw LibraryError.missingFile }
         let name = title ?? file.deletingPathExtension().lastPathComponent
         if ["mp4", "mov", "m4v"].contains(file.pathExtension.lowercased()) {
@@ -274,25 +289,28 @@ final class LibraryStore: ObservableObject {
             return item
         }
         guard let image = NSImage(contentsOf: file) else { throw LibraryError.unsupportedFile }
-        return try add(image: image, title: name)
+        return try add(image: image, title: name, protectedSource: protectedSource)
     }
 
     private func persist(data: Data, ext: String, kind: MediaKind, title: String, width: Int, height: Int,
-                         projectData: Data? = nil) throws -> CaptureItem {
+                         projectData: Data? = nil, protectedSource: Bool = false) throws -> CaptureItem {
         let id = UUID()
         let filename = "\(id.uuidString).\(ext)"
         let destination = root.appendingPathComponent(filename)
         let item = CaptureItem(id: id, title: title, filename: filename, kind: kind, createdAt: Date(),
             width: width, height: height, byteCount: Int64(data.count) + Int64(projectData?.count ?? 0), isFavorite: false,
-            editableProjectVersion: projectData == nil ? nil : EditorProject.currentSchemaVersion)
+            editableProjectVersion: projectData == nil ? nil : EditorProject.currentSchemaVersion,
+            isProtectedSource: protectedSource)
         let projectURL = editableProjectURL(for: item)
         do {
+            if protectedSource { try Data().write(to: recovery.protectionMarker(item), options: .atomic) }
             try data.write(to: destination, options: .atomic)
             if let projectData { try projectData.write(to: projectURL, options: .atomic) }
             // Publish the new item only once both complete files exist.
             try commit([item] + items)
         } catch {
             try? FileManager.default.removeItem(at: destination)
+            if protectedSource { try? FileManager.default.removeItem(at: recovery.protectionMarker(item)) }
             if projectData != nil { try? FileManager.default.removeItem(at: projectURL) }
             throw error
         }
@@ -340,6 +358,7 @@ final class LibraryStore: ObservableObject {
            FileManager.default.fileExists(atPath: editableProjectURL(for: item).path) {
             try FileManager.default.removeItem(at: editableProjectURL(for: item))
         }
+        if item.isProtectedSource == true { try? FileManager.default.removeItem(at: recovery.protectionMarker(item)) }
     }
 
     private func commit(_ next: [CaptureItem]) throws {

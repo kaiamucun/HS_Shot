@@ -24,11 +24,24 @@ final class TutorialViewTests: XCTestCase {
         defer { window.close() }
         let states = TutorialStep.allCases.map { ($0, $0.rawValue) } + [
             (.permission, "granted"), (.clipboard, "pasted"), (.snippet, "filled"),
-            (.capture, "selected"), (.editing, "arrow"), (.editing, "redact"), (.editing, "text")
+            (.capture, "selected"), (.editing, "arrow"), (.editing, "redact"), (.editing, "text"),
+            (.clipboard, "opened"), (.clipboard, "cycling"), (.clipboard, "released"),
+            (.capture, "armed"), (.capture, "conflict")
         ]
         var rendered = Set<Data>()
         for (step, name) in states {
             session.go(to: step)
+            if ["opened", "cycling", "released"].contains(name) {
+                session.resetHistory()
+                session.pressHistory()
+                if name != "opened" { session.pressHistory() }
+                if name == "released" { session.changeModifiers([]) }
+            }
+            if name == "armed" { session.pressCapture("2") }
+            if name == "conflict" {
+                session.resetCapture()
+                session.captureConflicts = ["2"]
+            }
             if name == "pasted" {
                 for item in session.history.items { session.history.select(item.id, multiple: true) }
                 session.history.paste()

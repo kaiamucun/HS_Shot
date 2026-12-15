@@ -77,9 +77,12 @@ struct WorkspaceView: View {
 
     private var header: some View {
         HStack(spacing: 18) {
-            Text(model.section.rawValue)
-                .font(.system(size: 22, weight: .bold)).tracking(-0.5)
-                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 10) {
+                WacoIcon(side: 28)
+                Text(model.section.rawValue)
+                    .font(.system(size: 22, weight: .bold)).tracking(-0.5)
+                    .accessibilityAddTraits(.isHeader)
+            }
             Spacer()
             if model.section == .home {
                 Button(action: tutorial.replay) { Label("使い方を見る", systemImage: "book") }

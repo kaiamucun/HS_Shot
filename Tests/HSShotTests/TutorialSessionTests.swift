@@ -158,6 +158,88 @@ final class TutorialSessionTests: XCTestCase {
         XCTAssertEqual(launch(defaults).step, .welcome)
     }
 
+    func testRepeatingVAndReleasingAllModifiersPastesOnlyTheSelectedSample() throws {
+        let (defaults, name) = try preferences()
+        let session = launch(defaults)
+        session.next()
+        XCTAssertEqual(session.historyBinding.name, "⌘⇧V")
+        session.changeModifiers([.command, .shift, .capsLock])
+        XCTAssertEqual(session.held, [.shift, .command])
+        session.pressHistory()
+        XCTAssertTrue(session.historyOpen)
+        XCTAssertEqual(session.history.selection.cursor, session.history.items.first?.id)
+        session.pressHistory()
+        session.pressHistory()
+        XCTAssertEqual(session.history.selection.cursor, session.history.items.last?.id)
+        session.changeModifiers(.shift)
+        XCTAssertNil(session.history.reply)
+        session.changeModifiers([])
+        XCTAssertEqual(session.history.reply, session.history.items.last?.text)
+        XCTAssertEqual(session.taps, 0)
+        XCTAssertTrue(session.held.isEmpty)
+        session.pressHistory()
+        XCTAssertNil(session.history.reply)
+        for _ in session.history.items { session.pressHistory() }
+        session.changeModifiers([])
+        XCTAssertEqual(session.history.reply, session.history.items.first?.text)
+        XCTAssertEqual(defaults.persistentDomain(forName: name) as? [String: String],
+                       ["tutorial.progress": "clipboard"])
+    }
+
+    func testSingleTapLeavesHistoryOpenAndInterruptionsNeverAutoPaste() throws {
+        let session = launch(try preferences().defaults)
+        session.next()
+        for _ in 0..<2 {
+            session.pressHistory()
+            session.changeModifiers([])
+            XCTAssertTrue(session.historyOpen)
+            XCTAssertNil(session.history.reply)
+        }
+        session.pressHistory()
+        session.pressHistory()
+        session.changeModifiers(.command)
+        session.changeModifiers([.command, .shift])
+        session.changeModifiers([])
+        XCTAssertNil(session.history.reply)
+        for interrupt in [session.cancelHeldKeys, session.cancelOrDismiss, session.next] {
+            session.pressHistory()
+            session.pressHistory()
+            interrupt()
+            session.changeModifiers([])
+            XCTAssertNil(session.history.reply)
+            XCTAssertEqual(session.taps, 0)
+        }
+        XCTAssertEqual(session.step, .snippet)
+        let cursor = session.history.selection.cursor
+        session.pressHistory()
+        XCTAssertEqual(session.taps, 0)
+        XCTAssertEqual(session.history.selection.cursor, cursor)
+    }
+
+    func testCaptureAndOCRRespondOnlyOnTheirPagesAndResetOnReplay() throws {
+        let session = launch(try preferences().defaults)
+        session.pressCapture("2")
+        XCTAssertFalse(session.captureArmed)
+        session.go(to: .capture)
+        for digit in ["6", "7", "8", "9"] { session.pressCapture(digit) }
+        XCTAssertFalse(session.captureArmed)
+        XCTAssertNil(session.editTool)
+        session.pressCapture("2")
+        XCTAssertTrue(session.captureArmed)
+        session.cancelOrDismiss()
+        XCTAssertEqual(session.step, .capture)
+        XCTAssertFalse(session.captureArmed)
+        session.pressCapture("2")
+        session.captureSelection = TutorialRegion.example
+        session.next()
+        session.pressCapture("8")
+        XCTAssertEqual(session.editTool, .text)
+        session.replay()
+        XCTAssertFalse(session.captureArmed)
+        XCTAssertNil(session.editTool)
+        XCTAssertNil(session.captureSelection)
+    }
+
     func testFixtureCannotConsumeOrAdvanceInterruptedProgress() throws {
         let (defaults, name) = try preferences()
         launch(defaults).go(to: .permission)

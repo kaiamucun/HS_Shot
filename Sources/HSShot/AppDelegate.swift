@@ -16,6 +16,8 @@ import UserNotifications
     private var hotKeyHandler: EventHandlerRef?
     private var pastePanel: PastePanelController?
     private let tutorial = TutorialSession()
+    private var tutorialInput = TutorialInput()
+    private var tutorialMonitor: Any?
     private var subscriptions = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -61,7 +63,7 @@ import UserNotifications
         }.store(in: &subscriptions)
 
         let pastePanel = PastePanelController(model: model, store: ClipboardStore(),
-            snippets: SnippetStore(), shortcuts: PasteShortcuts())
+            snippets: SnippetStore(), shortcuts: tutorial.shortcuts)
         self.pastePanel = pastePanel
         model.openPastePanel = { [weak pastePanel] tab in pastePanel?.show(tab) }
         model.showRecognizedText = { [weak pastePanel] text in
@@ -95,6 +97,9 @@ import UserNotifications
         mainWindow.contentView = NSHostingView(rootView: WorkspaceView(model: model, tutorial: tutorial, paste: pastePanel))
         mainWindow.isReleasedWhenClosed = false
         mainWindow.delegate = self
+        tutorial.$step.map { $0 != nil }.removeDuplicates().sink { [weak self] visible in
+            self?.observeTutorialKeys(visible)
+        }.store(in: &subscriptions)
         mainWindow.center()
         mainWindow.setFrameAutosaveName("HSShotWorkspace")
         showMainWindow()
@@ -123,8 +128,14 @@ import UserNotifications
     }
 
     func applicationDidResignActive(_ notification: Notification) {
+        tutorial.cancelHeldKeys()
         pastePanel?.resignActive()
     }
+
+    func windowDidResignKey(_ notification: Notification) {
+        if notification.object as? NSWindow === mainWindow { tutorial.cancelHeldKeys() }
+    }
+
     private func checkCaptureBeforeUpdate() throws {
         guard !model.isBusy, !model.recorder.isRecording, !model.recorder.isFinishing, !model.scrollingActive else {
             throw UpdateInstallError.captureInProgress
@@ -152,6 +163,7 @@ import UserNotifications
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationWillTerminate(_ notification: Notification) {
+        observeTutorialKeys(false)
         pastePanel?.stop()
         hotKeys.forEach { UnregisterEventHotKey($0) }
         if let hotKeyHandler { RemoveEventHandler(hotKeyHandler) }
@@ -274,32 +286,13 @@ import UserNotifications
                     installUpdate.title = downloading ? "ダウンロード中…" : "Wacoを終了して \(version) にアップデート…"
                 }
                 let description = version.map { "Waco · バージョン \($0) にアップデートできます" } ?? "Waco"
-                self.statusItem.button?.image = Self.statusIcon(hasUpdate: version != nil)
+                self.statusItem.button?.image = WacoIcon.image(side: 18, hasUpdate: version != nil)
                 self.statusItem.button?.setAccessibilityLabel(description)
                 self.statusItem.button?.toolTip = description
             }.store(in: &subscriptions)
         menu.addItem(.separator())
         menu.addItem(withTitle: "終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
-    }
-
-    private static func statusIcon(hasUpdate: Bool) -> NSImage? {
-        guard let icon = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: nil) else { return nil }
-        guard hasUpdate else { return icon }
-        let image = NSImage(size: NSSize(width: 20, height: 18), flipped: false) { _ in
-            icon.draw(in: NSRect(x: 0, y: 0, width: 18, height: 18))
-            let dot = NSBezierPath(ovalIn: NSRect(x: 13, y: 10, width: 6, height: 6))
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current?.compositingOperation = .clear
-            dot.lineWidth = 3
-            dot.stroke()
-            NSGraphicsContext.restoreGraphicsState()
-            NSColor.black.setFill()
-            dot.fill()
-            return true
-        }
-        image.isTemplate = true
-        return image
     }
 
     private func addPasteItems(to menu: NSMenu) {
@@ -334,6 +327,63 @@ import UserNotifications
         model.updates.installAvailableUpdate()
     }
 
+    private var tutorialHasFocus: Bool {
+        guard tutorial.step != nil, let mainWindow else { return false }
+        return NSApp.isActive && NSApp.keyWindow === mainWindow &&
+            mainWindow.attachedSheet == nil && NSApp.modalWindow == nil
+    }
+
+    private func observeTutorialKeys(_ visible: Bool) {
+        if let tutorialMonitor { NSEvent.removeMonitor(tutorialMonitor) }
+        tutorialMonitor = nil
+        guard visible else { return }
+        tutorialMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
+            guard let self, self.tutorialHasFocus else { return event }
+            if event.type == .flagsChanged {
+                // Modifier events can be windowless, including after a Carbon chord.
+                if event.window == nil || event.window === self.mainWindow {
+                    self.tutorial.changeModifiers(event.modifierFlags.intersection(TutorialInput.modifiers))
+                }
+                return event
+            }
+            guard event.window === self.mainWindow,
+                  (self.mainWindow.firstResponder as? NSTextView)?.hasMarkedText() != true else { return event }
+            let keys = self.tutorial.shortcuts
+            let registered = (keys.choices[.history] ?? 0) > 0 && !keys.conflicts.contains(.history)
+            let action = TutorialInput.local(code: Int(event.keyCode), flags: event.modifierFlags,
+                repeated: event.isARepeat, history: self.tutorial.historyBinding, historyRegistered: registered,
+                captureConflicts: self.tutorial.captureConflicts, recording: self.model.recorder.isRecording)
+            guard action != .pass else {
+                if self.tutorial.taps > 0 { self.tutorial.cancelHeldKeys() }
+                return event
+            }
+            self.performTutorialAction(action)
+            return nil
+        }
+    }
+
+    private func performTutorialAction(_ action: TutorialInput.Action) {
+        switch action {
+        case .history: tutorial.pressHistory()
+        case .capture(let digit): tutorial.pressCapture(digit)
+        case .stopRecording: model.stopRecording()
+        case .pass, .consume: break
+        }
+    }
+
+    private func routeHotKey(_ id: UInt32, pressed: Bool, at timestamp: TimeInterval) {
+        let focused = tutorialHasFocus
+        let action = tutorialInput.carbon(id: id, pressed: pressed, focused: focused, recording: model.recorder.isRecording)
+        if action != .pass {
+            if action == .history, tutorial.shortcuts.historyPress(pressed: true, at: timestamp) == false { return }
+            performTutorialAction(action)
+        } else if id == PasteAction.history.rawValue {
+            pastePanel?.handleShortcut(.history, pressed: pressed, at: timestamp)
+        } else if pressed {
+            Task { @MainActor in self.handleHotKey(id) }
+        }
+    }
+
     private func registerHotKeys() {
         var handler: EventHandlerRef?
         var events = [kEventHotKeyPressed, kEventHotKeyReleased].map {
@@ -349,26 +399,26 @@ import UserNotifications
             let delegate = Unmanaged<AppDelegate>.fromOpaque(context).takeUnretainedValue()
             let id = key.id
             let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
-            if id == PasteAction.history.rawValue {
-                // The application event target runs on the main event loop.
-                // Process V before AppKit can deliver the modifier release.
-                let timestamp = GetEventTime(event)
-                MainActor.assumeIsolated {
-                    delegate.pastePanel?.handleShortcut(.history, pressed: pressed, at: timestamp)
-                }
-            } else if pressed {
-                Task { @MainActor in delegate.handleHotKey(id) }
+            // Route while the original window is still key, before AppKit
+            // delivers the modifier release. Carbon owns registered chords.
+            let timestamp = GetEventTime(event)
+            MainActor.assumeIsolated {
+                delegate.routeHotKey(id, pressed: pressed, at: timestamp)
             }
             return noErr
         }, events.count, &events, pointer, &handler)
         hotKeyHandler = handler
         var unavailable: [String] = []
-        for (id, key, label) in [(UInt32(1), kVK_ANSI_2, "⌘⇧2"), (2, kVK_ANSI_6, "⌘⇧6"), (3, kVK_ANSI_7, "⌘⇧7"), (4, kVK_ANSI_8, "⌘⇧8"), (5, kVK_ANSI_9, "⌘⇧9")] {
+        for (id, key, digit) in TutorialInput.captures {
             var ref: EventHotKeyRef?
             let result = RegisterEventHotKey(UInt32(key), UInt32(cmdKey | shiftKey), EventHotKeyID(signature: 0x48535348, id: id), GetApplicationEventTarget(), 0, &ref)
-            if result == noErr, let ref { hotKeys.append(ref) } else { unavailable.append(label) }
+            if result == noErr, let ref { hotKeys.append(ref) } else { unavailable.append(digit) }
         }
-        if !unavailable.isEmpty { model.notify("ショートカット競合: \(unavailable.joined(separator: ", "))。メニューバーから操作できます。") }
+        tutorial.captureConflicts = Set(unavailable)
+        if !unavailable.isEmpty {
+            let labels = unavailable.map { "⌘⇧" + $0 }.joined(separator: ", ")
+            model.notify("ショートカット競合: \(labels)。メニューバーから操作できます。")
+        }
     }
     private func handleHotKey(_ id: UInt32) {
         if let action = PasteAction(rawValue: id) { pastePanel?.handleShortcut(action); return }

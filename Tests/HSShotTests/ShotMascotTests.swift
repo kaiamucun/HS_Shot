@@ -4,6 +4,20 @@ import XCTest
 
 final class ShotMascotTests: XCTestCase {
     @MainActor
+    func testMenuBarIconKeepsTheMascotAndAddsAnUpdateBadge() throws {
+        _ = NSApplication.shared
+        let icon = WacoIcon.image(side: 18)
+        let badged = WacoIcon.image(side: 18, hasUpdate: true)
+        XCTAssertEqual(icon.size, NSSize(width: 18, height: 18))
+        XCTAssertFalse(icon.isTemplate)
+        let plain = try XCTUnwrap(icon.tiffRepresentation)
+        XCTAssertNotEqual(plain, try XCTUnwrap(badged.tiffRepresentation))
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: plain))
+        let face = try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2))
+        XCTAssertGreaterThan(face.redComponent, face.blueComponent)
+    }
+
+    @MainActor
     func testMascotIsBundledAtRetinaResolutionWithTransparentBackground() throws {
         let image = try XCTUnwrap(ShotMascot.artwork)
         let pixels = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))

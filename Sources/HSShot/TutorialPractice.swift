@@ -24,82 +24,206 @@ struct TutorialRegion {
     }
 }
 
-/// The landscape and invitation are local samples. Neither practice uses the
-/// screen, pasteboard, recognition service or the user's library.
+/// The demonstration is deliberately separate from the user's selection.
+private enum CaptureDemo {
+    case idle, shift, modifiers, key, anchor, drawing, preview
+
+    var held: NSEvent.ModifierFlags {
+        switch self {
+        case .shift: [.shift]
+        case .modifiers, .key: [.shift, .command]
+        default: []
+        }
+    }
+
+    static let sequence: [(CaptureDemo, Int)] = [
+        (.idle, 700), (.shift, 180), (.modifiers, 250), (.key, 440),
+        (.anchor, 330), (.drawing, 1280), (.preview, 1450)
+    ]
+}
+
 struct TutorialPractice: View {
-    @Binding var selection: CGRect?
-    @GestureState private var drag: CGRect? = nil
+    @ObservedObject var session: TutorialSession
+    @GestureState private var drag: CGRect?
     @State private var missed = false
+    @State private var demo = CaptureDemo.idle
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var taken: Bool { session.captureSelection != nil }
+    private var conflict: Bool { session.captureConflicts.contains("2") }
+    private var demonstrating: Bool {
+        !reduceMotion && !session.captureArmed && !taken && session.held.isEmpty
+    }
+    private var stage: CaptureDemo { demonstrating ? demo : .idle }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("点線を目安に、\(ShotMascot.name)を囲むようにドラッグしてみましょう。")
-            GeometryReader { geometry in
-                let size = geometry.size
-                let region = TutorialRegion(size: size)
-                let guide = region.displayed(TutorialRegion.example)
-                ZStack {
-                    PracticeSky()
-                    ShotMascot(placement: .library)
-                        .scaleEffect(region.mascotSide / 106)
-                        .allowsHitTesting(false)
-                    if let rect = drag ?? selection.map(region.displayed) {
-                        Path { path in
-                            path.addRect(CGRect(origin: .zero, size: size))
-                            path.addRect(rect)
-                        }.fill(ShotTheme.text.opacity(0.44), style: FillStyle(eoFill: true))
-                        Rectangle().strokeBorder(.white, lineWidth: 2)
-                            .frame(width: rect.width, height: rect.height)
-                            .position(x: rect.midX, y: rect.midY)
-                    } else {
-                        RoundedRectangle(cornerRadius: 5)
-                            .strokeBorder(.white, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                            .frame(width: guide.width, height: guide.height)
-                        Image(systemName: "cursorarrow")
-                            .font(.system(size: 26, weight: .bold)).foregroundStyle(.white)
-                            .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
-                            .position(x: guide.maxX + 6, y: guide.maxY + 6)
-                    }
-                }
-                .frame(width: size.width, height: size.height)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 2)
-                    .updating($drag) { value, state, _ in
-                        state = region.drag(from: value.startLocation, to: value.location)
-                    }
-                    .onEnded { value in
-                        let result = region.selection(from: value.startLocation, to: value.location)
-                        selection = result
-                        missed = result == nil
-                    })
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("草原に座る\(ShotMascot.name)を囲む練習")
-                .accessibilityAction(named: "見本を選択") { chooseExample() }
+        GuidePage(section: "スクショを試そう", icon: "viewfinder", title: "わんころを囲んで撮ろう") {
+            VStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    GuideWindowBar(title: taken ? "撮影できました！" : session.captureArmed ? "範囲を選択" : "範囲選択の見本")
+                    landscape.frame(height: 198).padding([.horizontal, .bottom], 7)
+                }.sampleWindow()
+                GuideKeys(key: "2", held: demonstrating ? stage.held : session.held,
+                          pressed: stage == .key || (session.captureArmed && !taken)) {
+                    missed = false
+                    session.pressCapture("2")
+                }.padding(.top, 28)
             }
-            HStack {
-                if selection != nil {
-                    Label("耳から足まできれいに囲めました！", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(ShotTheme.accent)
-                } else if missed {
-                    Label("耳と足が入るように、少し広めに囲んでみましょう。", systemImage: "arrow.up.left.and.arrow.down.right")
-                } else {
-                    Label("練習用の画像です。撮影や保存はしません。", systemImage: "hand.draw")
-                }
-                Spacer()
-                Button(selection == nil ? "見本を選択" : "もう一度") {
-                    if selection == nil { chooseExample() } else { selection = nil }
-                }.keyboardShortcut(.space, modifiers: [])
-                    .help("スペースキーでも操作できます")
-            }.font(.system(size: 12, weight: .medium))
-            Text("実際の撮影は「範囲を選択」（⌘⇧2）から。Esc で取り消せます。")
-                .font(.system(size: 12)).foregroundStyle(ShotTheme.muted)
+        } instructions: {
+            VStack(alignment: .leading, spacing: 20) {
+                Text(instruction).guideDescription()
+                GuideSteps(labels: [conflict ? "画面の ⇧ ⌘ 2 をクリック" : "⇧ ⌘ 2 を押す",
+                                    "わんころをドラッグで囲む",
+                                    "左下のプレビューを開く"],
+                           current: taken ? 2 : session.captureArmed ? 1 : 0)
+                Button(taken ? "もう一度撮る" : "見本を選択（スペース）") {
+                    if taken { session.resetCapture(); missed = false }
+                    else { chooseExample() }
+                }.buttonStyle(.link).keyboardShortcut(.space, modifiers: [])
+            }
         }
+        .task(id: demonstrating) {
+            demo = .idle
+            guard demonstrating else { return }
+            while !Task.isCancelled {
+                for (phase, delay) in CaptureDemo.sequence {
+                    demo = phase
+                    do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+                }
+            }
+        }
+    }
+
+    private var instruction: String {
+        if taken { return "囲んだところだけ撮れました！" }
+        if session.captureArmed {
+            return missed ? "耳と足が入るように、もう少し広く！" : "点線が目安です。Esc で取り消せます。"
+        }
+        return conflict ? "キーが競合中です。左のキーをクリックしましょう。" : "練習用の画像です。左のキーでも試せます。"
+    }
+
+    private var landscape: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            let region = TutorialRegion(size: size)
+            let guide = region.displayed(TutorialRegion.example)
+            ZStack {
+                scene(region)
+                if let rect = drag ?? session.captureSelection.map(region.displayed) {
+                    Path { path in
+                        path.addRect(CGRect(origin: .zero, size: size))
+                        path.addRect(rect)
+                    }.fill(ShotTheme.text.opacity(0.44), style: FillStyle(eoFill: true))
+                    Rectangle().strokeBorder(.white, lineWidth: 2)
+                        .frame(width: rect.width, height: rect.height)
+                        .position(x: rect.midX, y: rect.midY)
+                } else {
+                    CropExample(guide: guide, stage: stage)
+                        .allowsHitTesting(false)
+                }
+            }
+            .frame(width: size.width, height: size.height)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 2)
+                .updating($drag) { value, state, _ in
+                    guard session.captureArmed else { return }
+                    state = region.drag(from: value.startLocation, to: value.location)
+                }
+                .onEnded { value in
+                    guard session.captureArmed else { return }
+                    let result = region.selection(from: value.startLocation, to: value.location)
+                    session.captureSelection = result
+                    missed = result == nil
+                })
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("草原に座る\(ShotMascot.name)を囲む練習")
+            .accessibilityAction(named: "見本を選択") { chooseExample() }
+            .overlay(alignment: .bottomLeading) {
+                ZStack {
+                    if !guide.isEmpty {
+                        if let selection = session.captureSelection, drag == nil {
+                            preview(region, crop: region.displayed(selection), live: true)
+                        } else if stage == .preview {
+                            preview(region, crop: guide, live: false)
+                        }
+                    }
+                }
+                .allowsHitTesting(taken && drag == nil)
+                .animation(reduceMotion ? nil : .spring(duration: 0.56, bounce: 0.24),
+                           value: (taken && drag == nil) || stage == .preview)
+            }
+        }
+    }
+
+    private func preview(_ region: TutorialRegion, crop: CGRect, live: Bool) -> some View {
+        let scale = min(75 / crop.width, 74 / crop.height)
+        let width = crop.width * scale, height = crop.height * scale
+        let image = scene(region)
+            .offset(x: -crop.minX, y: -crop.minY)
+            .frame(width: crop.width, height: crop.height, alignment: .topLeading)
+            .clipped().scaleEffect(scale)
+            .frame(width: width, height: height)
+            .clipShape(RoundedRectangle(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.white, lineWidth: 2))
+            .shadow(radius: 4).contentShape(Rectangle())
+        let travel = AnyTransition.offset(x: crop.midX - width / 2 - 9,
+                                          y: crop.midY - region.size.height + height / 2 + 9)
+        return Group {
+            if live {
+                Button(action: session.next) { image }
+                    .buttonStyle(.plain).accessibilityLabel("撮った画像のプレビューを開く")
+            } else {
+                image.allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        .padding(9)
+        .transition(reduceMotion ? .identity : .asymmetric(
+            insertion: .scale(scale: 1 / scale).combined(with: travel), removal: .opacity))
+    }
+
+    private func scene(_ region: TutorialRegion) -> some View {
+        ZStack {
+            PracticeSky()
+            ShotMascot(placement: .library).scaleEffect(region.mascotSide / 106)
+        }
+        .frame(width: region.size.width, height: region.size.height)
+        .allowsHitTesting(false)
     }
 
     private func chooseExample() {
         missed = false
-        selection = TutorialRegion.example
+        session.pressCapture("2")
+        session.captureSelection = TutorialRegion.example
+    }
+}
+
+private struct CropExample: View {
+    let guide: CGRect
+    let stage: CaptureDemo
+
+    var body: some View {
+        let atOrigin = stage == .key || stage == .anchor
+        let width = atOrigin ? 2 : guide.width
+        let height = atOrigin ? 2 : guide.height
+        ZStack {
+            RoundedRectangle(cornerRadius: 5)
+                .strokeBorder(.white, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                .frame(width: guide.width, height: guide.height)
+                .position(x: guide.midX, y: guide.midY)
+                .opacity(stage == .drawing ? 0.45 : 1)
+            Rectangle().strokeBorder(.white, lineWidth: 2)
+                .frame(width: width, height: height)
+                .position(x: guide.minX + width / 2, y: guide.minY + height / 2)
+                .opacity(stage == .drawing || stage == .anchor ? 1 : 0)
+            Image(systemName: "cursorarrow")
+                .font(.system(size: 22, weight: .bold)).foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+                .scaleEffect(stage == .anchor ? 0.8 : 1)
+                .position(x: guide.minX + width + 5, y: guide.minY + height + 5)
+        }
+        .opacity(stage == .preview ? 0 : 1)
+        .animation(stage == .idle ? nil : .easeInOut(duration: stage == .drawing ? 1.1 : 0.3), value: stage)
     }
 }
 
@@ -108,51 +232,55 @@ enum TutorialEditTool: String {
 }
 
 struct TutorialEditPractice: View {
-    @Binding var tool: TutorialEditTool?
+    @ObservedObject var session: TutorialSession
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var tool: TutorialEditTool? { session.editTool }
     private let meeting = "15:00　ひだまり公園"
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("下のツールを選んで、見本の案内状がどう変わるか試してみましょう。")
-            HStack {
-                action(.arrow, EditorTool.arrow.title, EditorTool.arrow.symbol)
-                action(.redact, "黒塗り", EditorTool.redact.symbol)
-                action(.text, "文字認識", "text.viewfinder")
-                Spacer()
-                Button("元に戻す") { tool = nil }.disabled(tool == nil)
-            }
-            HStack {
+        GuidePage(section: "スクショを試そう", icon: "pencil.and.outline", title: "書き込む、隠す、文字にする") {
+            VStack(spacing: 0) {
+                ShotMascot(placement: .library).offset(y: 10)
                 invitation
-                Spacer()
-                ShotMascot(placement: .library).scaleEffect(1.15)
+                GuideKeys(key: "8", held: session.held, pressed: tool == .text) { session.pressCapture("8") }
+                    .padding(.top, 29)
             }
-            .padding(.horizontal, 40)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(PracticeSky()).clipShape(RoundedRectangle(cornerRadius: 14))
-            Group {
-                switch tool {
-                case .arrow:
-                    Label("集合場所に矢印を付けました。実際は「矢印」を選んでドラッグします。", systemImage: "checkmark.circle.fill")
-                case .redact:
-                    Label("「共有用に撮影」なら、元画像の自動コピーを止めて「塗りつぶし秘匿」で隠せます。", systemImage: "checkmark.circle.fill")
-                case .text:
-                    Label("読み取り例「\(meeting)」。画面上の文字は ⌘⇧8 で囲んで認識できます。", systemImage: "text.viewfinder")
-                case nil:
-                    Label("撮影後は、画面左下のプレビューをクリックすると編集できます。", systemImage: "cursorarrow")
-                }
+        } instructions: {
+            VStack(alignment: .leading, spacing: 15) {
+                Text(editHint).guideDescription()
+                action(.arrow, "矢印で集合場所を示す", EditorTool.arrow.symbol)
+                action(.redact, "予約番号を黒塗りにする", EditorTool.redact.symbol)
+                action(.text, "文字を読み取る　⇧⌘8", "text.viewfinder")
+                Button("元に戻す") { session.editTool = nil }.buttonStyle(.link).disabled(tool == nil)
             }
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(tool == nil ? ShotTheme.muted : ShotTheme.accent)
+        }
+    }
+
+    private var editHint: String {
+        switch tool {
+        case .arrow: "編集画面では「矢印」を選んでドラッグ。"
+        case .redact: "「塗りつぶし秘匿」で予約番号を隠せました。"
+        case .text: "読み取り例「\(meeting)」"
+        case nil: session.captureConflicts.contains("8")
+            ? "⇧⌘8 は競合中です。ボタンで試しましょう。"
+            : "案内状の見本で、好きなツールを試しましょう。"
         }
     }
 
     private func action(_ choice: TutorialEditTool, _ title: String, _ icon: String) -> some View {
         let selected = choice == tool
-        return Button { tool = choice } label: {
-            Label(title, systemImage: icon)
-                .fontWeight(.medium).padding(.horizontal, 13).frame(height: 32)
-                .foregroundStyle(selected ? ShotTheme.onAccent : ShotTheme.text)
-                .background(selected ? ShotTheme.accent : ShotTheme.background, in: RoundedRectangle(cornerRadius: 8))
+        return Button { session.editTool = choice } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon).frame(width: 22)
+                Text(title).fontWeight(.medium)
+                Spacer()
+                if selected { Image(systemName: "checkmark.circle.fill").transition(.scale) }
+            }
+            .font(.system(size: 15)).padding(.horizontal, 14).frame(height: 44)
+            .foregroundStyle(selected ? ShotTheme.onAccent : ShotTheme.text)
+            .background(selected ? ShotTheme.accent : ShotTheme.background, in: RoundedRectangle(cornerRadius: 11))
+            .contentShape(Rectangle())
+            .animation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.18), value: selected)
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -167,27 +295,32 @@ struct TutorialEditPractice: View {
                         RoundedRectangle(cornerRadius: 4).fill(ShotTheme.accentSoft)
                             .overlay(RoundedRectangle(cornerRadius: 4).stroke(ShotTheme.accent))
                             .padding(.horizontal, -5)
+                            .transition(.scale(scale: 0.85).combined(with: .opacity))
                     }
                 }
                 .overlay(alignment: .trailing) {
                     if tool == .arrow {
-                        Image(systemName: "arrow.left").font(.system(size: 52, weight: .heavy))
+                        Image(systemName: "arrow.left").font(.system(size: 32, weight: .heavy))
                             .foregroundStyle(.red).shadow(color: .white, radius: 1)
-                            .fixedSize().offset(x: 75).accessibilityHidden(true)
+                            .fixedSize().offset(x: 41).accessibilityHidden(true)
+                            .transition(.offset(x: 26, y: 0).combined(with: .opacity))
                     }
                 }
             Divider()
             HStack {
                 Text("予約番号").foregroundStyle(ShotTheme.muted)
                 Spacer()
-                if tool == .redact {
-                    Rectangle().fill(.black).frame(width: 98, height: 17).accessibilityLabel("黒塗り済み")
-                } else {
-                    Text("WACO-0314").monospaced()
-                }
+                Text("WACO-0314").monospaced().frame(width: 98, height: 17)
+                    .overlay {
+                        if tool == .redact {
+                            Rectangle().fill(.black).transition(.scale(scale: 0.01, anchor: .leading))
+                        }
+                    }
+                    .accessibilityLabel(tool == .redact ? "黒塗り済み" : "WACO-0314")
             }
         }
-        .padding(18).frame(width: 244)
+        .animation(reduceMotion ? nil : .spring(duration: 0.44, bounce: 0.15), value: tool)
+        .padding(18).frame(width: 280)
         .background(ShotTheme.panel, in: RoundedRectangle(cornerRadius: 12))
         .shadow(color: ShotTheme.text.opacity(0.12), radius: 8, y: 3)
     }

@@ -37,3 +37,43 @@ struct ShotMascot: View {
         .help("Wacoのマスコット「\(Self.name)」")
     }
 }
+
+/// At menu-bar size the transparent Finder margin would hide the face.
+/// Use the same crop and sky as make-icon.swift, drawn edge to edge.
+struct WacoIcon: View {
+    let side: CGFloat
+    private static let header = image(side: 36)
+
+    var body: some View {
+        Image(nsImage: Self.header).resizable().interpolation(.high)
+            .frame(width: side, height: side).accessibilityHidden(true)
+    }
+
+    static func image(side: CGFloat, hasUpdate: Bool = false) -> NSImage {
+        let dog = ShotMascot.artwork
+        return NSImage(size: NSSize(width: side, height: side), flipped: false) { bounds in
+            NSGraphicsContext.saveGraphicsState()
+            let tile = NSBezierPath(roundedRect: bounds, xRadius: side * 0.225, yRadius: side * 0.225)
+            tile.addClip()
+            let sky = NSGradient(starting: NSColor(srgbRed: 0.42, green: 0.75, blue: 1, alpha: 1),
+                                 ending: NSColor(srgbRed: 0.09, green: 0.31, blue: 0.79, alpha: 1))
+            sky?.draw(in: bounds, angle: -90)
+            if let dog {
+                NSGraphicsContext.current?.imageInterpolation = .high
+                let height = side * 1160 / 824
+                let width = height * dog.size.width / dog.size.height
+                dog.draw(in: NSRect(x: (side - width) / 2, y: -side * 360 / 824, width: width, height: height))
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            if hasUpdate {
+                let dot = NSBezierPath(ovalIn: NSRect(x: side - 7, y: side - 7, width: 6, height: 6))
+                NSColor.systemRed.setFill()
+                dot.fill()
+                NSColor.white.setStroke()
+                dot.lineWidth = 1.25
+                dot.stroke()
+            }
+            return true
+        }
+    }
+}

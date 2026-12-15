@@ -39,143 +39,254 @@ struct TutorialHistory {
     }
 }
 
+/// Timed example only. Any input immediately replaces it with live practice.
+private enum HistoryDemo: CaseIterable {
+    case idle, hold, open, lift, advance, ready, paste
+
+    var holding: Bool { self != .idle && self != .paste }
+    var pressed: Bool { self == .open || self == .advance }
+    var row: Int { self == .advance || self == .ready || self == .paste ? 1 : 0 }
+    var duration: Duration {
+        switch self {
+        case .idle: .milliseconds(900)
+        case .hold, .lift: .milliseconds(550)
+        case .open, .advance: .milliseconds(280)
+        case .ready: .milliseconds(800)
+        case .paste: .milliseconds(1700)
+        }
+    }
+}
+
 struct TutorialClipboard: View {
-    @Binding var history: TutorialHistory
+    @ObservedObject var session: TutorialSession
+    @ObservedObject var shortcuts: PasteShortcuts
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var phase = HistoryDemo.idle
+    @Namespace private var selection
+
+    private var history: TutorialHistory { session.history }
+    private var modifiers: NSEvent.ModifierFlags { session.historyBinding.eventModifiers }
+    private var symbols: String { modifiers == [.shift, .command] ? "⇧⌘" : String(session.historyBinding.name.dropLast()) }
+    private var done: Bool { history.reply != nil }
+    private var demonstrating: Bool {
+        !session.historyOpen && !done && session.held.isEmpty && !reduceMotion
+    }
+    private var demo: HistoryDemo { demonstrating ? phase : .idle }
+    private var progress: Int {
+        if done { return 3 }
+        if session.taps >= 2 { return 2 }
+        if session.taps == 1 || session.held == modifiers { return 1 }
+        return 0
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            HStack(spacing: 6) {
-                Text("クリックか")
-                arrow(.upArrow, symbol: "arrow.up", label: "上の履歴", offset: -1)
-                arrow(.downArrow, symbol: "arrow.down", label: "下の履歴", offset: 1)
-                Text(history.reply == nil
-                     ? "で履歴を選んで、Return で返信欄に貼り付けよう。"
-                     : "で別の文章も試せます。Return で次の練習へ。")
+        GuidePage(section: "コピペ", icon: "doc.on.clipboard", title: "前のコピーを貼ってみよう") {
+            VStack(spacing: 0) {
+                panel
+                GuideKeys(modifiers: modifiers, key: "V", held: demo.holding ? modifiers : session.held,
+                          pressed: demo.pressed || session.taps > 0, taps: session.taps, action: clickKeys).padding(.top, 30)
+                Button(mouseLabel, action: clickKeys).buttonStyle(.plain).fontWeight(.medium).padding(.top, 9)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    Label("コピー履歴", systemImage: "clipboard").fontWeight(.semibold)
-                    Spacer()
-                    Text(history.selection.order.isEmpty ? "左の○で複数選択" : "番号順に貼り付けます")
-                        .font(.caption).foregroundStyle(ShotTheme.muted)
-                }.padding(.horizontal, 10).padding(.vertical, 6)
-                ForEach(history.items) { item in row(item) }
+        } instructions: {
+            VStack(alignment: .leading, spacing: 23) {
+                Text(instruction).guideDescription().contentTransition(.opacity)
+                GuideSteps(labels: ["\(symbols) を押したまま", session.taps == 1 ? "もう一度 V を押す" : "V を2回押して選ぶ",
+                                    "指を離して貼る"], current: progress)
+                alternative
+                if !session.isFixture { keyMenu }
             }
-            .padding(8)
-            .background(ShotTheme.background, in: RoundedRectangle(cornerRadius: 13))
-
-            VStack(alignment: .leading, spacing: 7) {
-                HStack {
-                    Text("練習用の返信欄").fontWeight(.medium)
-                    Spacer()
-                    if history.reply != nil {
-                        Button("もう一度") { history = TutorialHistory() }.buttonStyle(.link)
-                    }
+        }
+        .task(id: demonstrating) {
+            guard demonstrating else { return }
+            while !Task.isCancelled {
+                for step in HistoryDemo.allCases {
+                    phase = step
+                    do { try await Task.sleep(for: step.duration) } catch { return }
                 }
-                Text(history.reply ?? "選んだ文章がここに入ります")
-                    .lineSpacing(2)
-                    .foregroundStyle(history.reply == nil ? ShotTheme.muted : ShotTheme.text)
-                    .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-                    .padding(.horizontal, 13).padding(.vertical, 5)
-                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(
-                        history.reply == nil ? ShotTheme.border : ShotTheme.accent, lineWidth: 1.5))
-            }
-            if history.reply != nil {
-                Label(history.selection.order.count > 1 ? "選んだ順にまとめて貼れました！" : "貼れました！ 左の○を2つ選ぶと、まとめて貼れます。",
-                      systemImage: "checkmark.circle.fill").foregroundStyle(ShotTheme.accent)
-            } else {
-                Label("サンプルだけで練習します。Macのコピー内容は変わりません。", systemImage: "lock")
-                    .foregroundStyle(ShotTheme.muted)
             }
         }
     }
 
+    private var instruction: String {
+        if done { return "貼れました！　別の文章でも試せます。" }
+        if session.taps >= 2 { return "V を押すたびに次の候補へ。" }
+        if session.taps == 1 { return "履歴が開きました。\(symbols) はそのまま。" }
+        if shortcuts.conflicts.contains(.history) { return "キーが競合中です。左のキーをクリック。" }
+        if !history.selection.order.isEmpty { return "Return で選んだ順にまとめて貼れます。" }
+        if session.historyOpen { return "1回で履歴が開き、2回目で次の候補へ。" }
+        return "「明日は15時に集合です。」を返信欄へ。"
+    }
+
+    private func clickKeys() {
+        if session.taps >= 2 { session.changeModifiers([]) }
+        else { session.pressHistory() }
+    }
+
+    private var mouseLabel: String {
+        if done { return "もう一度試す" }
+        if session.taps >= 2 { return "指を離して貼る" }
+        if session.taps == 1 { return "もう一度 V を押す" }
+        return "キーのクリックでも練習できます"
+    }
+
+    private var keyMenu: some View {
+        HStack(spacing: 10) {
+            Menu {
+                Text("ほかのアプリから履歴を開くキー")
+                ForEach(PasteAction.history.bindings.indices, id: \.self) { index in
+                    Button {
+                        session.resetHistory()
+                        shortcuts.choose(index, for: .history)
+                    } label: {
+                        let title = PasteAction.history.bindings[index].name
+                        if index == shortcuts.choices[.history, default: 0] { Label(title, systemImage: "checkmark") }
+                        else { Text(title) }
+                    }
+                }
+            } label: {
+                let choice = shortcuts.choices[.history, default: 0]
+                Text("履歴キー　" + PasteAction.history.bindings[choice].name)
+            }.fixedSize().help("ほかのアプリから履歴を開くキーを設定")
+            if shortcuts.conflicts.contains(.history) {
+                Text("競合中").foregroundStyle(ShotTheme.muted)
+            } else if shortcuts.choices[.history, default: 0] == 0 {
+                Text("他のアプリと重なるときはクリックで。").foregroundStyle(ShotTheme.muted)
+            }
+        }.font(.system(size: 12))
+    }
+
+    private var alternative: some View {
+        HStack(spacing: 6) {
+            arrow(.upArrow, symbol: "arrow.up", label: "上の履歴", offset: -1)
+            arrow(.downArrow, symbol: "arrow.down", label: "下の履歴", offset: 1)
+            Text("で選んで Return でも貼れます。").foregroundStyle(ShotTheme.muted)
+        }
+    }
+
+    private var reply: String? { demo == .paste ? history.items[1].text : history.reply }
+
+    private var panel: some View {
+        VStack(spacing: 0) {
+            GuideWindowBar(title: demonstrating ? "コピー履歴の見本" : "コピー履歴")
+            VStack(spacing: 2) {
+                ForEach(history.items.indices, id: \.self) { i in row(history.items[i], index: i) }
+            }
+            .padding(.horizontal, 8)
+            .animation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.16), value: demo.row)
+            .animation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.14), value: history.selection.cursor)
+            HStack {
+                Text("練習用の返信欄")
+                Spacer()
+                Text("○ で複数選択")
+            }.font(.system(size: 11, weight: .medium)).foregroundStyle(ShotTheme.muted)
+                .padding(.horizontal, 16).padding(.top, 11).padding(.bottom, 5)
+            ZStack(alignment: .leading) {
+                if let reply {
+                    let index = history.items.firstIndex { $0.id == history.selection.cursor } ?? 0
+                    let distance = 76 + 36 * (2 - (demonstrating ? demo.row : index))
+                    Text(reply).foregroundStyle(ShotTheme.text)
+                        .transition(reduceMotion ? .identity : .asymmetric(
+                            insertion: .offset(x: 25, y: -CGFloat(distance)).combined(with: .opacity),
+                            removal: .opacity))
+                } else {
+                    Text("ここに貼り付けます").foregroundStyle(ShotTheme.muted)
+                }
+            }
+            .lineSpacing(1).font(.system(size: 12, weight: .medium))
+            .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+            .padding(.horizontal, 10)
+            .background(reply != nil ? ShotTheme.accentSoft : ShotTheme.background, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(alignment: .trailing) {
+                if reply != nil {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.teal)
+                        .font(.title3).padding(.trailing, 10).transition(.scale)
+                }
+            }
+            .animation(reduceMotion ? nil : .spring(duration: 0.45, bounce: 0.18), value: reply)
+            .padding(.horizontal, 10).padding(.bottom, 11)
+        }.sampleWindow()
+    }
+
     private func arrow(_ key: KeyEquivalent, symbol: String, label: String, offset: Int) -> some View {
-        Button { history.move(offset) } label: {
+        Button { session.moveHistory(offset) } label: {
             Image(systemName: symbol).frame(width: 15)
         }.keyboardShortcut(key, modifiers: []).accessibilityLabel(label)
     }
 
-    private func row(_ item: ClipItem) -> some View {
-        let index = history.selection.order.firstIndex(of: item.id)
-        let active = history.selection.order.isEmpty ? history.selection.cursor == item.id : index != nil
+    private func row(_ item: ClipItem, index: Int) -> some View {
+        let order = history.selection.order.firstIndex(of: item.id)
+        let selected = history.selection.order.isEmpty ? history.selection.cursor == item.id : order != nil
+        let active = demonstrating ? index == demo.row : selected
         return HStack(spacing: 8) {
-            Button { history.select(item.id, multiple: true) } label: {
-                if let index {
-                    Text("\(index + 1)").font(.caption.bold()).foregroundStyle(.white)
-                        .frame(width: 21, height: 21).background(ShotTheme.accent, in: Circle())
+            Button { session.chooseHistory(item.id, multiple: true) } label: {
+                if let order {
+                    Text("\(order + 1)").font(.caption.bold()).frame(width: 19, height: 19)
+                        .overlay(Circle().strokeBorder(.white))
                 } else {
-                    Image(systemName: "circle").font(.system(size: 19)).foregroundStyle(ShotTheme.muted)
-                        .frame(width: 21, height: 21)
+                    Image(systemName: "circle").font(.system(size: 17)).frame(width: 19, height: 19)
                 }
-            }.accessibilityLabel(item.text + (index == nil ? "をまとめ貼りに追加" : "の選択を解除"))
-            Button { history.select(item.id, multiple: false) } label: {
-                HStack {
-                    Text(item.text).fontWeight(active ? .semibold : .regular)
-                    Spacer()
-                    if active && history.reply == nil {
-                        Image(systemName: "return").accessibilityHidden(true)
-                    }
-                }.foregroundStyle(active ? ShotTheme.accent : ShotTheme.text)
-                    .frame(height: 35).contentShape(Rectangle())
-            }.accessibilityAddTraits(active ? .isSelected : [])
-        }
-        .buttonStyle(.plain).padding(.horizontal, 10)
-        .background(active ? ShotTheme.accentSoft : .clear, in: RoundedRectangle(cornerRadius: 7))
+            }.accessibilityLabel(item.text + (order == nil ? "をまとめ貼りに追加" : "の選択を解除"))
+            Button { session.chooseHistory(item.id, multiple: false) } label: {
+                Text(item.text).fontWeight(active ? .semibold : .regular)
+                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading).contentShape(Rectangle())
+            }.accessibilityAddTraits(selected && !demonstrating ? .isSelected : [])
+        }.buttonStyle(.plain).padding(.horizontal, 10)
+            .foregroundStyle(active ? Color.white : ShotTheme.text)
+            .background {
+                if active {
+                    RoundedRectangle(cornerRadius: 8).fill(ShotTheme.accent)
+                        .matchedGeometryEffect(id: order == nil ? "cursor" : item.text, in: selection)
+                }
+            }
     }
 }
 
 struct TutorialSnippet: View {
     @Binding var recipient: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let template = SnippetTemplate(#"{{input name="宛名"}}さん、{{date format="M月d日"}}の撮影会のご案内です。"#)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 17) {
-            Text("よく使う文章を「スニペット」に登録すると、必要な部分だけ変えられます。")
-            VStack(alignment: .leading, spacing: 14) {
-                Label("定型文の見本", systemImage: "text.badge.plus").fontWeight(.semibold)
-                HStack(spacing: 3) {
-                    field("宛名")
-                    Text("さん、")
-                    field("今日の日付")
-                    Text("の撮影会のご案内です。")
-                }.font(.system(size: 15))
-                Divider()
-                HStack(spacing: 10) {
-                    Text("宛名を選んでみよう")
+        GuidePage(section: "コピペ", icon: "text.badge.plus", title: "定型文に宛名を入れよう") {
+            VStack(spacing: 0) {
+                ShotMascot(placement: .library).offset(y: 10)
+                VStack(alignment: .leading, spacing: 0) {
+                    GuideWindowBar(title: "撮影会のお誘い")
+                    Divider()
+                    Group {
+                        if let recipient, let reply = try? template.render(values: ["宛名": recipient]) {
+                            Text(reply)
+                        } else {
+                            Text("［宛名］さん、［今日の日付］の撮影会のご案内です。")
+                        }
+                    }.id(recipient).transition(.push(from: .bottom))
+                        .font(.system(size: 16, weight: .medium)).lineSpacing(6)
+                        .foregroundStyle(recipient == nil ? ShotTheme.muted : ShotTheme.text)
+                        .frame(minHeight: 80).padding(.horizontal, 20).padding(.vertical, 10)
+                }.sampleWindow()
+                    .animation(reduceMotion ? nil : .spring(duration: 0.38, bounce: 0.14), value: recipient)
+            }
+        } instructions: {
+            VStack(alignment: .leading, spacing: 22) {
+                Text("相手を選ぶと、今日の日付も入ります。").guideDescription()
+                HStack(spacing: 8) {
                     ForEach(["田中", "佐藤", "山本"], id: \.self) { name in
                         Button {
                             recipient = name
                         } label: {
-                            HStack(spacing: 4) {
-                                if name == recipient { Image(systemName: "checkmark") }
-                                Text(name + "さん")
-                            }.frame(minWidth: 64)
-                        }.accessibilityAddTraits(recipient == name ? .isSelected : [])
+                            Text(name + "さん").fontWeight(.semibold).frame(width: 104, height: 39)
+                                .foregroundStyle(name == recipient ? Color.white : ShotTheme.text)
+                                .background(name == recipient ? ShotTheme.accent : ShotTheme.sidebar, in: Capsule())
+                        }.buttonStyle(.plain).accessibilityAddTraits(recipient == name ? .isSelected : [])
                     }
                 }
-            }
-            .padding(18).background(ShotTheme.background, in: RoundedRectangle(cornerRadius: 13))
-            VStack(alignment: .leading, spacing: 10) {
-                Label(recipient == nil ? "できあがり" : "宛名と今日の日付が入りました！",
-                      systemImage: recipient == nil ? "text.alignleft" : "checkmark.circle.fill")
-                    .fontWeight(.medium).foregroundStyle(ShotTheme.accent)
-                if let recipient, let reply = try? template.render(values: ["宛名": recipient]) {
-                    Text(reply).font(.system(size: 16, weight: .medium))
-                } else {
-                    Text("宛名を選ぶと、ここで文章を確認できます。").foregroundStyle(ShotTheme.muted)
+                if recipient != nil {
+                    Label("宛名と今日の日付が入りました！", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(ShotTheme.accent)
                 }
+                Label("登録は「スニペット」→「新規」から。", systemImage: "lightbulb")
+                    .foregroundStyle(ShotTheme.muted)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(17).background(ShotTheme.accentSoft, in: RoundedRectangle(cornerRadius: 12))
-            Label("自分の定型文は「スニペット」→「新規」から作れます。", systemImage: "lightbulb")
-                .foregroundStyle(ShotTheme.muted)
         }
-    }
-
-    private func field(_ label: String) -> some View {
-        Text(label).fontWeight(.semibold).foregroundStyle(ShotTheme.accent)
-            .padding(.horizontal, 7).padding(.vertical, 4)
-            .background(ShotTheme.accentSoft, in: RoundedRectangle(cornerRadius: 6))
     }
 }

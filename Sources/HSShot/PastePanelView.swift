@@ -13,6 +13,7 @@ struct PastePanelView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
+                WacoIcon(side: 23).padding(.trailing, 5)
                 ForEach(PasteTab.allCases, id: \.self) { tab in
                     if tab.availableInTemporaryMode || !store.temporary {
                         Button {

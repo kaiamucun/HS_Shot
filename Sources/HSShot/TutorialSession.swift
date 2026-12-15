@@ -2,7 +2,10 @@ import Combine
 import Foundation
 
 enum TutorialStep: String, CaseIterable {
-    case welcome, permission, capture, editing, clipboard, shortcuts
+    // Raw values are saved between launches, including by older versions.
+    case welcome, clipboard, snippet, capture, editing
+    case permission = "setup"
+    case shortcuts
 
     var number: Int { Self.allCases.firstIndex(of: self)! + 1 }
 }
@@ -10,6 +13,10 @@ enum TutorialStep: String, CaseIterable {
 @MainActor
 final class TutorialSession: ObservableObject {
     @Published private(set) var step: TutorialStep?
+    @Published var history = TutorialHistory()
+    @Published var recipient: String?
+    @Published var captureSelection: CGRect?
+    @Published var editTool: TutorialEditTool?
     private let defaults: UserDefaults
     private let progressKey = "tutorial.progress"
     private var isFirstRun = false
@@ -22,8 +29,10 @@ final class TutorialSession: ObservableObject {
         guard !isFixture, step == nil else { return }
         let initial: TutorialStep
         if let saved = defaults.string(forKey: progressKey) {
-            guard let interrupted = TutorialStep(rawValue: saved) else { return }
-            initial = interrupted == .permission && screenPermission ? .capture : interrupted
+            // Before 1.5.2 the permission prompt preceded every practice.
+            // Resume at the first exercise instead of jumping to the summary.
+            guard let interrupted = saved == "permission" ? .clipboard : TutorialStep(rawValue: saved) else { return }
+            initial = interrupted == .permission && screenPermission ? .shortcuts : interrupted
         } else {
             guard !hasLibrary else {
                 defaults.set("done", forKey: progressKey)
@@ -36,7 +45,27 @@ final class TutorialSession: ObservableObject {
     }
 
     func replay() {
+        resetExercises()
         show(.welcome)
+    }
+
+    // Keep examples when navigating back, but never store them in preferences
+    // or add them to the user's clipboard, snippets or capture library.
+    private func resetExercises() {
+        history = TutorialHistory()
+        recipient = nil
+        captureSelection = nil
+        editTool = nil
+    }
+
+    func practiced(_ page: TutorialStep) -> Bool {
+        switch page {
+        case .clipboard: history.reply != nil
+        case .snippet: recipient != nil
+        case .capture: captureSelection != nil
+        case .editing: editTool != nil
+        default: false
+        }
     }
 
     func go(to destination: TutorialStep) {
@@ -64,5 +93,6 @@ final class TutorialSession: ObservableObject {
         if isFirstRun { defaults.set("done", forKey: progressKey) }
         isFirstRun = false
         step = nil
+        resetExercises()
     }
 }

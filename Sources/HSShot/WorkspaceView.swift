@@ -20,7 +20,8 @@ struct WorkspaceView: View {
                     ZStack {
                         ShotTheme.text.opacity(0.32).ignoresSafeArea()
                         TutorialView(step: step, session: tutorial, screenPermission: model.screenPermission,
-                                     requestPermission: model.requestPermission)
+                                     requestPermission: model.requestPermission,
+                                     openPasteSettings: { model.openPastePanel(.settings) })
                     }
                 }
             }
@@ -266,7 +267,7 @@ struct SettingsView: View {
                 }
                 settingsGroup("チュートリアル", icon: "book") {
                     HStack {
-                        Text("\(ShotMascot.name)が撮影、画像編集、コピー履歴の使い方を6ステップでご案内します。")
+                        Text("\(ShotMascot.name)と一緒に、コピー履歴・定型文・スクショの撮影と編集を練習できます。")
                         Spacer()
                         Button("チュートリアルを開く", action: replayTutorial)
                     }

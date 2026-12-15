@@ -24,7 +24,7 @@ final class TutorialSessionTests: XCTestCase {
         XCTAssertEqual(session.step, .welcome)
         session.back()
         XCTAssertEqual(session.step, .welcome)
-        for expected in [TutorialStep.permission, .capture, .editing, .clipboard, .shortcuts] {
+        for expected in [TutorialStep.clipboard, .snippet, .capture, .editing, .permission, .shortcuts] {
             session.next()
             XCTAssertEqual(session.step, expected)
         }
@@ -65,17 +65,24 @@ final class TutorialSessionTests: XCTestCase {
         let restored = launch(defaults)
         XCTAssertEqual(restored.step, .clipboard)
         restored.back()
-        XCTAssertEqual(restored.step, .editing)
-        XCTAssertEqual(launch(defaults, permission: true).step, .editing)
+        XCTAssertEqual(restored.step, .welcome)
+        XCTAssertEqual(launch(defaults, permission: true).step, .welcome)
     }
 
     func testPermissionPageOnlyAdvancesOnRestartWhenAccessWasGranted() throws {
         let defaults = try preferences().defaults
         let session = launch(defaults)
-        session.next()
+        session.go(to: .permission)
         XCTAssertEqual(session.step, .permission)
         XCTAssertEqual(launch(defaults).step, .permission)
-        XCTAssertEqual(launch(defaults, permission: true).step, .capture)
+        XCTAssertEqual(launch(defaults, permission: true).step, .shortcuts)
+    }
+
+    func testInterruptedOldPermissionStepResumesAtFirstPractice() throws {
+        let defaults = try preferences().defaults
+        defaults.set("permission", forKey: "tutorial.progress")
+        XCTAssertEqual(launch(defaults, permission: true).step, .clipboard)
+        XCTAssertEqual(defaults.string(forKey: "tutorial.progress"), "clipboard")
     }
 
     func testManualReplayStartsAtWelcomeAndIsNeverAutoResumed() throws {
@@ -90,8 +97,57 @@ final class TutorialSessionTests: XCTestCase {
         session.replay()
         XCTAssertEqual(session.step, .welcome)
         session.next()
-        XCTAssertEqual(session.step, .permission)
+        XCTAssertEqual(session.step, .clipboard)
         XCTAssertNil(launch(defaults, permission: true).step)
+    }
+
+    func testLessonsStayInMemoryAndDoNotLeakAcrossReplays() throws {
+        let (defaults, name) = try preferences()
+        let session = launch(defaults)
+        session.go(to: .clipboard)
+        session.history.move(1)
+        session.history.paste()
+        XCTAssertEqual(session.history.reply, session.history.items[1].text)
+        session.next()
+        session.recipient = "田中"
+        session.captureSelection = TutorialRegion.example
+        session.editTool = .redact
+        session.back()
+        let exercises: [TutorialStep] = [.clipboard, .snippet, .capture, .editing]
+        XCTAssertTrue(exercises.allSatisfy(session.practiced))
+        XCTAssertEqual(defaults.persistentDomain(forName: name) as? [String: String],
+                       ["tutorial.progress": "clipboard"])
+        let resumed = launch(defaults)
+        XCTAssertEqual(resumed.step, .clipboard)
+        XCTAssertFalse(exercises.contains(where: resumed.practiced))
+        session.dismiss()
+        XCTAssertFalse(exercises.contains(where: session.practiced))
+        session.replay()
+        session.history.paste()
+        session.replay()
+        XCTAssertNil(session.history.reply)
+    }
+
+    func testSamplePasteUsesSelectedOrderAndCanBeRetried() {
+        var history = TutorialHistory()
+        let clips = history.items
+        history.select(clips[2].id, multiple: true)
+        history.select(clips[0].id, multiple: true)
+        history.paste()
+        XCTAssertEqual(history.reply, clips[2].text + "\n" + clips[0].text)
+        history.select(clips[2].id, multiple: true)
+        XCTAssertNil(history.reply)
+        history.paste()
+        XCTAssertEqual(history.reply, clips[0].text)
+        history.select(clips[1].id, multiple: false)
+        XCTAssertTrue(history.selection.order.isEmpty)
+        history.paste()
+        XCTAssertEqual(history.reply, clips[1].text)
+        history.select(clips[0].id, multiple: true)
+        history.move(1)
+        XCTAssertTrue(history.selection.order.isEmpty)
+        history.paste()
+        XCTAssertEqual(history.reply, clips[1].text)
     }
 
     func testFixturePreservesFreshInstallWithoutWritingPreferences() throws {

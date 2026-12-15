@@ -4,32 +4,48 @@ private extension TutorialStep {
     var label: String {
         switch self {
         case .welcome: "はじめに"
-        case .permission: "画面収録の許可"
-        case .capture: "撮影と録画"
+        case .clipboard: "コピー履歴"
+        case .snippet: "定型文"
+        case .capture: "スクリーンショット"
         case .editing: "編集と文字認識"
-        case .clipboard: "コピーと定型文"
+        case .permission: "使い始める準備"
         case .shortcuts: "ショートカット"
         }
     }
 
     var title: String {
         switch self {
-        case .welcome: "Wacoへようこそ"
-        case .permission: "画面の撮影を許可する"
-        case .capture: "撮りたい範囲を囲んでみよう"
-        case .editing: "画像に書き込む、文字を取り出す"
-        case .clipboard: "よく使う言葉をすぐに貼り付ける"
+        case .welcome: "Wacoへようこそ！"
+        case .clipboard: "前のコピーを貼り付けてみよう"
+        case .snippet: "いつもの文章に宛名と日付を入れよう"
+        case .capture: "わんころを撮ってみよう"
+        case .editing: "スクショにひと工夫"
+        case .permission: "使いたい機能だけ設定しよう"
         case .shortcuts: "覚えておくと便利なキー"
+        }
+    }
+
+    var nextTitle: String {
+        switch self {
+        case .welcome: "コピペを試す"
+        case .clipboard: "定型文を試す"
+        case .snippet: "スクショを試す"
+        case .capture: "編集を試す"
+        case .editing: "使い始める準備へ"
+        case .permission: "ショートカットを見る"
+        case .shortcuts: "ガイドを終える"
         }
     }
 }
 
 struct TutorialView: View {
     let step: TutorialStep
-    let session: TutorialSession
+    @ObservedObject var session: TutorialSession
     let screenPermission: Bool
     let requestPermission: () -> Void
+    let openPasteSettings: () -> Void
     @AccessibilityFocusState private var readingTitle: Bool
+    static let size = CGSize(width: 840, height: 520)
 
     var body: some View {
         HStack(spacing: 0) {
@@ -41,42 +57,16 @@ struct TutorialView: View {
                     Spacer()
                     Text("\(step.number) / \(TutorialStep.allCases.count)")
                         .font(.system(size: 13, weight: .medium, design: .rounded)).foregroundStyle(ShotTheme.muted)
-                }.padding(.bottom, 14)
-                VStack(alignment: .leading, spacing: 16) {
-                    switch step {
-                    case .welcome: welcome
-                    case .permission: permissions
-                    case .capture: capture
-                    case .editing: editing
-                    case .clipboard: clipboard
-                    case .shortcuts: shortcuts
-                    }
-                }
-                .id(step)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .lineSpacing(4)
-                .padding(.bottom, 18)
+                }.padding(.bottom, 17)
+
+                page.id(step)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(.bottom, 16)
                 Divider()
-                HStack(spacing: 18) {
-                    if step != .welcome {
-                        Button(action: session.back) {
-                            Label("戻る", systemImage: "chevron.left")
-                        }.buttonStyle(.plain).keyboardShortcut(.leftArrow, modifiers: [])
-                    }
-                    Spacer()
-                    Button(action: session.next) {
-                        HStack(spacing: 7) {
-                            Text(nextTitle)
-                            Image(systemName: step == .shortcuts ? "checkmark" : "arrow.right")
-                                .font(.system(size: 12, weight: .semibold))
-                        }.frame(minWidth: 88, minHeight: 20)
-                    }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
-                    .keyboardShortcut(.defaultAction)
-                }.padding(.top, 18)
-            }.padding(.horizontal, 32).padding(.top, 32).padding(.bottom, 22)
+                footer.padding(.top, 16)
+            }.padding(.horizontal, 32).padding(.top, 28).padding(.bottom, 21)
         }
-        .frame(width: 792, height: 488)
+        .frame(width: Self.size.width, height: Self.size.height)
         .font(.system(size: 13))
         .foregroundStyle(ShotTheme.text)
         .background(ShotTheme.panel)
@@ -89,117 +79,168 @@ struct TutorialView: View {
         .onChange(of: step, initial: true) { _, _ in readingTitle = true }
     }
 
-    private var nextTitle: String {
+    @ViewBuilder private var page: some View {
         switch step {
-        case .welcome: "はじめる"
-        case .permission where !screenPermission: "あとで設定"
-        case .shortcuts: "完了"
-        default: "次へ"
+        case .welcome: welcome
+        case .clipboard: TutorialClipboard(history: $session.history)
+        case .snippet: TutorialSnippet(recipient: $session.recipient)
+        case .capture: TutorialPractice(selection: $session.captureSelection)
+        case .editing: TutorialEditPractice(tool: $session.editTool)
+        case .permission: permissions
+        case .shortcuts: shortcuts
         }
     }
 
+    private var footer: some View {
+        HStack(spacing: 18) {
+            if step != .welcome {
+                Button(action: session.back) {
+                    Label("戻る", systemImage: "chevron.left")
+                }.buttonStyle(.plain).keyboardShortcut(.leftArrow, modifiers: [])
+            }
+            Spacer()
+            if step == .clipboard && session.history.reply == nil {
+                Button("この練習を飛ばす", action: session.next).buttonStyle(.plain)
+                    .foregroundStyle(ShotTheme.muted)
+                primary(session.history.selection.order.count > 1
+                        ? "\(session.history.selection.order.count)件をまとめ貼り" : "返信欄に貼り付ける",
+                        icon: "return") { session.history.paste() }
+            } else {
+                primary(step.nextTitle, icon: step == .shortcuts ? "checkmark" : "arrow.right", action: session.next)
+            }
+        }
+    }
+
+    private func primary(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(title)
+                Image(systemName: icon).font(.system(size: 12, weight: .semibold))
+            }.frame(minWidth: 100, minHeight: 20)
+        }
+        .buttonStyle(.borderedProminent).controlSize(.large)
+        .keyboardShortcut(.defaultAction)
+    }
+
     private var navigation: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 9) {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 11) {
                 ShotMascot(placement: .sidebar)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Waco").font(.system(size: 19, weight: .bold, design: .rounded))
-                    Text("チュートリアル").font(.system(size: 11)).foregroundStyle(ShotTheme.muted)
+                    Text("Waco").font(.system(size: 21, weight: .bold, design: .rounded))
+                    Text("はじめてガイド").font(.system(size: 12)).foregroundStyle(ShotTheme.muted)
                 }
-            }.padding(.leading, 6).padding(.top, 24).padding(.bottom, 20)
+            }.padding(.leading, 8).padding(.top, 25).padding(.bottom, 20)
             ForEach(TutorialStep.allCases, id: \.self) { page in
-                let selected = page == step
+                let active = page == step
+                let done = session.practiced(page)
                 Button { session.go(to: page) } label: {
                     HStack(spacing: 11) {
-                        Text("\(page.number)").font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .foregroundStyle(selected ? .white : ShotTheme.muted)
+                        Group {
+                            if done {
+                                Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
+                            } else {
+                                Text("\(page.number)").font(.system(size: 12, weight: .semibold, design: .rounded))
+                            }
+                        }.foregroundStyle(active || done ? .white : ShotTheme.muted)
                             .frame(width: 23, height: 23)
-                            .background(selected ? ShotTheme.accent : .white, in: Circle())
-                        Text(page.label).fontWeight(selected ? .semibold : .regular)
+                            .background(done ? Color.teal : active ? ShotTheme.accent : .white, in: Circle())
+                        Text(page.label).fontWeight(active ? .semibold : .regular)
                         Spacer()
-                    }.padding(.horizontal, 10).frame(height: 42)
-                        .foregroundStyle(selected ? ShotTheme.accent : ShotTheme.text)
-                        .background(selected ? ShotTheme.accent.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                    }.padding(.horizontal, 11).frame(height: 42)
+                        .foregroundStyle(active ? ShotTheme.accent : ShotTheme.text)
+                        .background(active ? ShotTheme.accent.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
                         .contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+                }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+                    .accessibilityLabel(page.label + (done ? "、練習済み" : ""))
             }
             Spacer()
             Button(action: session.dismiss) {
-                Label(step == .shortcuts ? "閉じる" : "スキップ", systemImage: "xmark")
+                Label(step == .shortcuts ? "閉じる" : "ガイドをスキップ", systemImage: "xmark")
                     .foregroundStyle(ShotTheme.muted)
             }.buttonStyle(.plain).keyboardShortcut(.cancelAction)
-                .padding(.leading, 12).padding(.bottom, 32)
+                .padding(.leading, 12).padding(.bottom, 31)
         }
-        .padding(.horizontal, 14).frame(width: 210)
+        .padding(.horizontal, 14).frame(width: 236)
         .background(ShotTheme.background)
     }
 
     private var welcome: some View {
-        Group {
-            Text("こんにちは、\(ShotMascot.name)です！ 撮影や編集、コピー履歴の使い方をご案内します。")
-            TutorialPractice(interactive: false)
-            hint("左の目次から気になる項目に移れます。スキップしても「設定」からいつでも見直せます。")
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 20) {
+                ShotMascot(placement: .library).scaleEffect(1.4).frame(width: 148)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("こんにちは、わんころです！").font(.system(size: 17, weight: .bold))
+                    Text("コピペとスクショのコツを、\n一緒に試してみましょう。").lineSpacing(4)
+                }.padding(.horizontal, 19).padding(.vertical, 17)
+                    .background(ShotTheme.panel, in: RoundedRectangle(cornerRadius: 18))
+                    .shadow(color: ShotTheme.text.opacity(0.08), radius: 6, y: 4)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(PracticeSky()).clipShape(RoundedRectangle(cornerRadius: 15))
+            HStack(spacing: 14) {
+                startAt(.clipboard, title: "コピペの練習", detail: "前のコピー・定型文", icon: "clipboard")
+                startAt(.capture, title: "スクショの練習", detail: "範囲選択・画像編集", icon: "viewfinder")
+            }
+            hint("練習はすべてサンプルです。コピー履歴の自動収集や画面収録の許可は不要です。")
         }
+    }
+
+    private func startAt(_ destination: TutorialStep, title: String, detail: String, icon: String) -> some View {
+        Button { session.go(to: destination) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.system(size: 21)).foregroundStyle(ShotTheme.accent)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(title).font(.system(size: 15, weight: .semibold))
+                    Text(detail).font(.system(size: 12)).foregroundStyle(ShotTheme.muted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(ShotTheme.muted)
+            }
+            .padding(16).background(ShotTheme.background, in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
 
     private var permissions: some View {
-        Group {
-            Text("スクリーンショット、録画、画面上の文字認識には、macOSの「画面収録」の許可が必要です。")
-            HStack(spacing: 14) {
-                Image(systemName: screenPermission ? "checkmark.shield.fill" : "lock.shield")
-                    .font(.system(size: 27)).foregroundStyle(screenPermission ? Color.green : ShotTheme.accent)
-                Text(screenPermission ? "画面の撮影は許可されています" : "画面の撮影は未許可です").fontWeight(.semibold)
-                Spacer()
-                if !screenPermission {
-                    Button("アクセスを許可…", action: requestPermission).controlSize(.large)
+        VStack(alignment: .leading, spacing: 17) {
+            Text("どちらも任意です。今は何も変えずに先へ進めます。")
+            VStack(alignment: .leading, spacing: 9) {
+                HStack {
+                    Label("コピー履歴を残す", systemImage: "clipboard").fontWeight(.semibold)
+                    Spacer()
+                    Button("除外アプリとキーの設定…", action: openPasteSettings)
                 }
-            }.padding(18).background(ShotTheme.accentSoft, in: RoundedRectangle(cornerRadius: 12))
-            if screenPermission {
-                row("viewfinder", "撮影の準備ができました", "「次へ」を押すと、サンプル画像で範囲選択を試せます。")
-            } else {
-                row("gearshape", "「アクセスを許可」をクリック",
-                    "システム設定の「プライバシーとセキュリティ」から「画面収録」または「画面とシステムオーディオの収録」を開きます。")
-                row("arrow.clockwise", "Wacoをオンにして、アプリを再起動", "初回の案内は再起動後も続きから見られます。")
-            }
-            Spacer(minLength: 0)
-            hint("許可は後からでも設定できます。手元の画像は「読み込む」から編集できます。")
-        }
-    }
+                Text("先に記録しないアプリを選び、ホームで「自動収集」をオンにすると、次のコピーから記録します。オフのままでも「今のコピーを追加」で保存できます。")
+                Text("ホームから開いたときは、コピーして貼り付け先で ⌘V。ほかのアプリに自動で貼り付けるには、アクセシビリティの許可が必要です。")
+                    .font(.system(size: 12)).foregroundStyle(ShotTheme.muted)
+            }.padding(16).background(ShotTheme.background, in: RoundedRectangle(cornerRadius: 12))
 
-    private var capture: some View {
-        Group {
-            Text("\(ShotMascot.name)を囲むように、点線の左上から右下までドラッグしてみましょう。")
-            TutorialPractice(interactive: true)
-            row("viewfinder", "スクリーンショット　⌘⇧2", "実際の画面でも同じようにドラッグします。取り消すときはEscです。")
-            row("record.circle", "画面を録画　⌘⇧9", "ポインタのある画面を録画します。もう一度押すと停止して保存します。")
-        }
-    }
-
-    private var editing: some View {
-        Group {
-            Text("撮影後に左下のプレビューをクリックするか、ライブラリの画像をダブルクリックすると編集できます。")
-            row("pencil.tip", "矢印や文字を追加", "「矢印」を選んでドラッグします。「テキスト」は画像をクリックして入力し、Returnで確定。「完了」で保存します。")
-            row("lock.fill", "隠してから共有", "「共有用に撮影」なら撮影直後の自動コピーを保留します。「塗りつぶし秘匿」で隠して「編集済みをコピーして完了」を押します。")
-            row("text.viewfinder", "文字を取り出す　⌘⇧8", "文字のある範囲を囲むと、認識した文章が開きます。読み間違いを直し、必要な部分を選んで「選択をコピー」を押します。")
-            Spacer(minLength: 0)
-            hint("編集途中の画像は自動保存されます。再編集用の元画像もMacに残ります。")
-        }
-    }
-
-    private var clipboard: some View {
-        Group {
-            Text("左のサイドバーにある「コピー履歴」と「スニペット」を使います。")
-            row("clipboard", "コピーしたものを後で使う", "「コピー履歴」→「今のコピーを追加」で保存。検索して選び、コピーしたら貼り付け先で⌘Vを押します。自動収集は初期設定でオフです。")
-            row("text.badge.plus", "定型文を登録する", "「スニペット」→「新規」で定型文を作り、「保存」を押します。日付や宛名の入力欄も差し込めます。")
-            TutorialSnippetExample()
-            Spacer(minLength: 0)
-            hint("自動収集を使う場合は、先に履歴の設定で除外するアプリを選びましょう。")
-        }
+            VStack(alignment: .leading, spacing: 9) {
+                HStack {
+                    Label("スクショ・録画・画面の文字認識", systemImage: "viewfinder").fontWeight(.semibold)
+                    Spacer()
+                    if screenPermission {
+                        Label("許可済み", systemImage: "checkmark.circle.fill").foregroundStyle(ShotTheme.accent)
+                    } else {
+                        Button("画面収録を許可…", action: requestPermission)
+                    }
+                }
+                if screenPermission {
+                    Text("準備ができました。ホームの「範囲を選択」から撮影できます。")
+                } else {
+                    Text("システム設定の「プライバシーとセキュリティ」で「画面収録」または「画面とシステムオーディオの収録」を開き、Wacoをオンにします。")
+                    Text("再起動を求められたら、Wacoを開き直してください。")
+                        .font(.system(size: 12)).foregroundStyle(ShotTheme.muted)
+                }
+            }.padding(16).background(ShotTheme.background, in: RoundedRectangle(cornerRadius: 12))
+            hint("後から変更するときは、Wacoの左下にある「設定」を開きます。")
+        }.lineSpacing(3)
     }
 
     private var shortcuts: some View {
-        Group {
-            Text("⌘ はCommand、⇧ はShiftです。2つを押したまま数字キーを押します。")
+        VStack(alignment: .leading, spacing: 14) {
+            Text("⌘ は Command、⇧ は Shift です。下のキーを押すと実際に撮影や録画が始まります。")
             VStack(spacing: 0) {
                 ForEach(TutorialShortcut.all, id: \.digit) { shortcut in
                     HStack {
@@ -211,23 +252,13 @@ struct TutorialView: View {
                                 .background(ShotTheme.panel, in: RoundedRectangle(cornerRadius: 6))
                                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(ShotTheme.border))
                         }
-                    }.frame(height: 43).accessibilityElement(children: .ignore)
+                    }.frame(height: 38).accessibilityElement(children: .ignore)
                         .accessibilityLabel("\(shortcut.title)、Command Shift \(shortcut.digit)")
                 }
-            }.padding(.horizontal, 16).padding(.vertical, 8)
+            }.padding(.horizontal, 16).padding(.vertical, 7)
                 .background(ShotTheme.background, in: RoundedRectangle(cornerRadius: 12))
-            hint("ほかのアプリとキーが重なるときは、MacのメニューバーにあるWacoからも操作できます。")
-        }
-    }
-
-    private func row(_ icon: String, _ title: String, _ detail: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon).font(.system(size: 16)).foregroundStyle(ShotTheme.accent)
-                .frame(width: 32, height: 32).background(ShotTheme.accentSoft, in: RoundedRectangle(cornerRadius: 9))
-            VStack(alignment: .leading, spacing: 5) {
-                Text(title).font(.system(size: 14, weight: .semibold))
-                Text(detail).font(.system(size: 12)).foregroundStyle(ShotTheme.muted).fixedSize(horizontal: false, vertical: true)
-            }
+            Text("コピー履歴はホームから開けます。「保存とショートカットの設定」で ⌘⇧V などを選ぶと、ほかのアプリからも呼び出せます。").lineSpacing(3)
+            hint("このガイドは、ホームの「使い方を見る」からいつでも開けます。")
         }
     }
 
@@ -250,21 +281,4 @@ struct TutorialShortcut {
         TutorialShortcut(title: "テキストを認識", icon: "text.viewfinder", digit: "8"),
         TutorialShortcut(title: "録画を開始・停止", icon: "record.circle", digit: "9")
     ]
-}
-
-private struct TutorialSnippetExample: View {
-    @State private var preview: String?
-    private let sample = "{{date}} の作業報告です。"
-    var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("定型文の例").font(.caption).foregroundStyle(ShotTheme.muted)
-                Text(preview ?? sample).fontWeight(.medium)
-            }
-            Spacer()
-            Button(preview == nil ? "今日の日付を差し込む" : "例を元に戻す") {
-                preview = preview == nil ? try? SnippetTemplate(sample).render() : nil
-            }
-        }.padding(16).background(ShotTheme.accentSoft, in: RoundedRectangle(cornerRadius: 12))
-    }
 }

@@ -15,22 +15,30 @@ final class TutorialViewTests: XCTestCase {
         let session = TutorialSession(defaults: defaults)
         session.start(isFixture: false, hasLibrary: false, screenPermission: false)
 
-        let size = NSSize(width: 792, height: 488)
+        let size = TutorialView.size
+        XCTAssertLessThanOrEqual(size.width, 1020)
+        XCTAssertLessThanOrEqual(size.height, 700)
         let window = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                              backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let states: [(TutorialStep, Bool)] = [
-            (.welcome, false), (.permission, false), (.permission, true),
-            (.capture, false), (.editing, false), (.clipboard, false), (.shortcuts, false)
+        let states = TutorialStep.allCases.map { ($0, $0.rawValue) } + [
+            (.permission, "granted"), (.clipboard, "pasted"), (.snippet, "filled"),
+            (.capture, "selected"), (.editing, "arrow"), (.editing, "redact"), (.editing, "text")
         ]
-        XCTAssertEqual(states.filter { !$0.1 }.map { $0.0 }, TutorialStep.allCases)
         var rendered = Set<Data>()
-        for (step, granted) in states {
-            let name = granted ? "granted" : step.rawValue
+        for (step, name) in states {
             session.go(to: step)
-            let view = TutorialView(step: step, session: session, screenPermission: granted,
-                                    requestPermission: { XCTFail("Rendering must not request permission") })
+            if name == "pasted" {
+                for item in session.history.items { session.history.select(item.id, multiple: true) }
+                session.history.paste()
+            }
+            if name == "filled" { session.recipient = "田中" }
+            if name == "selected" { session.captureSelection = TutorialRegion.example }
+            session.editTool = TutorialEditTool(rawValue: name)
+            let view = TutorialView(step: step, session: session, screenPermission: name == "granted",
+                                    requestPermission: { XCTFail("Rendering must not request permission") },
+                                    openPasteSettings: { XCTFail("Rendering must not open settings") })
             let host = NSHostingView(rootView: view)
             host.sizingOptions = []
             window.contentView = host

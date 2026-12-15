@@ -21,14 +21,14 @@ PKGには `/Applications/Waco.app` だけを含めます。インストールス
 公開前には、実機で確認した最終アプリからPKGを生成し、次のコマンドで内容とハッシュを確認してください。
 
 ```sh
-pkgutil --payload-files dist/Waco-1.5.1.pkg
+pkgutil --payload-files dist/Waco-1.5.2.pkg
 ```
 
 ハッシュ照合は `.sha256` とPKGがあるディレクトリで実行します。たとえば次の通りです。
 
 ```sh
 cd dist
-shasum -a 256 -c Waco-1.5.1.pkg.sha256
+shasum -a 256 -c Waco-1.5.2.pkg.sha256
 ```
 
 ## アプリ内の更新確認に対応する配布

@@ -105,7 +105,7 @@ final class AreaSelectionSession {
                 }
                 for snapshot in snapshots {
                     let panel = AreaSelectionPanel(contentRect: snapshot.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-                    panel.title = "範囲を選択 — HS Shot"
+                    panel.title = "範囲を選択 — Waco"
                     panel.isReleasedWhenClosed = false
                     panel.level = .screenSaver
                     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]

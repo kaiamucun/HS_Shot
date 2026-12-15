@@ -15,7 +15,7 @@ struct WorkspaceNavigation: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 ShotMascot(placement: .sidebar)
-                Text("HS Shot").font(.system(size: 23, weight: .bold, design: .rounded)).tracking(-0.6)
+                Text("Waco").font(.system(size: 23, weight: .bold, design: .rounded)).tracking(-0.6)
             }.padding(.horizontal, 8).frame(height: 84)
 
             navigation(.home)

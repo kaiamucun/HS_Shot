@@ -17,7 +17,7 @@ final class TutorialSession: ObservableObject {
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
     // Only an interrupted first run should reopen. A permission change may
-    // require quitting HS Shot before the user can continue the walkthrough.
+    // require quitting Waco before the user can continue the walkthrough.
     func start(isFixture: Bool, hasLibrary: Bool, screenPermission: Bool) {
         guard !isFixture, step == nil else { return }
         let initial: TutorialStep

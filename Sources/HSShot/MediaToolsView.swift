@@ -281,7 +281,7 @@ private struct MediaImageControls: View {
     private func save(_ image: MediaImage) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [format.type]
-        panel.nameFieldStringValue = "HS Shot.\(format.fileSuffix)"
+        panel.nameFieldStringValue = "Waco.\(format.fileSuffix)"
         guard panel.runModal() == .OK, let target = panel.url else { return }
         do { try image.data.write(to: target, options: .atomic) }
         catch { message = error.localizedDescription }

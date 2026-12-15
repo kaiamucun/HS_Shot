@@ -14,7 +14,7 @@ private extension TutorialStep {
 
     var title: String {
         switch self {
-        case .welcome: "HS Shotへようこそ"
+        case .welcome: "Wacoへようこそ"
         case .permission: "画面の撮影を許可する"
         case .capture: "撮りたい範囲を囲んでみよう"
         case .editing: "画像に書き込む、文字を取り出す"
@@ -103,7 +103,7 @@ struct TutorialView: View {
             HStack(spacing: 9) {
                 ShotMascot(placement: .sidebar)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("HS Shot").font(.system(size: 19, weight: .bold, design: .rounded))
+                    Text("Waco").font(.system(size: 19, weight: .bold, design: .rounded))
                     Text("チュートリアル").font(.system(size: 11)).foregroundStyle(ShotTheme.muted)
                 }
             }.padding(.leading, 6).padding(.top, 24).padding(.bottom, 20)
@@ -159,7 +159,7 @@ struct TutorialView: View {
             } else {
                 row("gearshape", "「アクセスを許可」をクリック",
                     "システム設定の「プライバシーとセキュリティ」から「画面収録」または「画面とシステムオーディオの収録」を開きます。")
-                row("arrow.clockwise", "HS Shotをオンにして、アプリを再起動", "初回の案内は再起動後も続きから見られます。")
+                row("arrow.clockwise", "Wacoをオンにして、アプリを再起動", "初回の案内は再起動後も続きから見られます。")
             }
             Spacer(minLength: 0)
             hint("許可は後からでも設定できます。手元の画像は「読み込む」から編集できます。")
@@ -216,7 +216,7 @@ struct TutorialView: View {
                 }
             }.padding(.horizontal, 16).padding(.vertical, 8)
                 .background(ShotTheme.background, in: RoundedRectangle(cornerRadius: 12))
-            hint("ほかのアプリとキーが重なるときは、MacのメニューバーにあるHS Shotからも操作できます。")
+            hint("ほかのアプリとキーが重なるときは、MacのメニューバーにあるWacoからも操作できます。")
         }
     }
 

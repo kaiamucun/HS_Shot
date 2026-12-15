@@ -6,7 +6,7 @@ setopt POSIX_TRAPS
 fail() { print -ru2 -- "$*"; exit 1; }
 (( $# <= 2 )) || fail "Usage: $0 [source.app [output.dmg]]"
 PROJECT_DIR="${0:A:h:h}"
-APP_DIR="${1:-$PROJECT_DIR/dist/HS Shot.app}"
+APP_DIR="${1:-$PROJECT_DIR/dist/Waco.app}"
 APP_DIR="${APP_DIR:A}"
 [[ "$APP_DIR" == *.app && -f "$APP_DIR/Contents/Info.plist" ]] ||
     fail "App not found: $APP_DIR. Build it first with ./scripts/build-app.sh"
@@ -36,7 +36,7 @@ APP_VERSION="$(read_field "$APP_DIR" CFBundleShortVersionString)"
 [[ "$APP_VERSION" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]] || fail "Invalid version: $APP_VERSION"
 verify_app "$APP_DIR"
 
-DMG_PATH="${2:-$PROJECT_DIR/dist/HS-Shot-$APP_VERSION.dmg}"
+DMG_PATH="${2:-$PROJECT_DIR/dist/Waco-$APP_VERSION.dmg}"
 DMG_NAME="${DMG_PATH:t}"
 OUTPUT_DIR="${DMG_PATH:h:A}"
 DMG_PATH="$OUTPUT_DIR/$DMG_NAME"
@@ -79,13 +79,13 @@ trap 'exit 1' HUP INT TERM
 ROOT="$WORK_DIR/root"
 ARCHIVE="$WORK_DIR/out/$DMG_NAME"
 mkdir "$ROOT" "$WORK_DIR/out"
-ditto --norsrc --noextattr --noqtn --noacl "$APP_DIR" "$ROOT/HS Shot.app"
+ditto --norsrc --noextattr --noqtn --noacl "$APP_DIR" "$ROOT/Waco.app"
 ln -s /Applications "$ROOT/Applications"
-cp -X "$ROOT/HS Shot.app/Contents/Resources/AppIcon.icns" "$ROOT/.VolumeIcon.icns"
+cp -X "$ROOT/Waco.app/Contents/Resources/AppIcon.icns" "$ROOT/.VolumeIcon.icns"
 
 # Encode the folder directly. makehybrid can inject FinderInfo into sealed
 # resources, and this path does not require a writable verification mount.
-hdiutil create -quiet -srcfolder "$ROOT" -fs HFS+ -volname "HS Shot" -nospotlight \
+hdiutil create -quiet -srcfolder "$ROOT" -fs HFS+ -volname "Waco" -nospotlight \
     -format UDZO -imagekey zlib-level=9 "$ARCHIVE"
 hdiutil verify -quiet "$ARCHIVE"
 [[ "$(hdiutil imageinfo -format "$ARCHIVE")" == UDZO ]] || fail "Unexpected image format"
@@ -94,13 +94,13 @@ MOUNT_POINT="$(mktemp -d /private/tmp/hs-shot-verify.XXXXXX)"
 hdiutil attach -quiet -readonly -nobrowse -noautoopen -mount required -mountpoint "$MOUNT_POINT" "$ARCHIVE"
 diskutil info -plist "$MOUNT_POINT" > "$WORK_DIR/volume.plist"
 volume_field() { plutil -extract "$1" raw -o - "$WORK_DIR/volume.plist"; }
-[[ "$(volume_field MountPoint)" == "$MOUNT_POINT" && "$(volume_field VolumeName)" == "HS Shot" &&
-   "$(volume_field WritableVolume)" == false ]] || fail "Expected a read-only HS Shot volume"
+[[ "$(volume_field MountPoint)" == "$MOUNT_POINT" && "$(volume_field VolumeName)" == "Waco" &&
+   "$(volume_field WritableVolume)" == false ]] || fail "Expected a read-only Waco volume"
 [[ -L "$MOUNT_POINT/Applications" && "$(readlink "$MOUNT_POINT/Applications")" == /Applications ]] ||
     fail "Invalid Applications link"
 cmp "$ROOT/.VolumeIcon.icns" "$MOUNT_POINT/.VolumeIcon.icns"
-verify_app "$MOUNT_POINT/HS Shot.app"
-diff -qr "$APP_DIR" "$MOUNT_POINT/HS Shot.app"
+verify_app "$MOUNT_POINT/Waco.app"
+diff -qr "$APP_DIR" "$MOUNT_POINT/Waco.app"
 unmount_image || fail "Unable to detach verification mount: $MOUNT_POINT"
 
 (
@@ -110,5 +110,5 @@ unmount_image || fail "Unable to detach verification mount: $MOUNT_POINT"
 )
 mv "$ARCHIVE" "$DMG_PATH"
 mv "$ARCHIVE.sha256" "$DMG_PATH.sha256"
-print -r -- "Built HS Shot $APP_VERSION: $DMG_PATH"
+print -r -- "Built Waco $APP_VERSION: $DMG_PATH"
 print -r -- "SHA-256: $DMG_PATH.sha256"

@@ -6,8 +6,9 @@ struct InstallCommand {
     let instruction: String
 
     init?(bundle: URL, updateVersion: String?) {
-        let path = bundle.standardizedFileURL.path
-        guard bundle.isFileURL, path.hasSuffix("/HS Shot.app"),
+        let app = bundle.standardizedFileURL
+        let path = app.path
+        guard bundle.isFileURL, path.hasSuffix("/Waco.app") || path.hasSuffix("/HS Shot.app"),
               path.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
         let source: String
         let options: String
@@ -15,15 +16,15 @@ struct InstallCommand {
             guard updateVersion.wholeMatch(of: #/(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}/#) != nil else { return nil }
             source = path
             options = "--version " + updateVersion
-            instruction = "HS Shotを終了し、ターミナルで実行すると、公式のZIPを照合してv\(updateVersion)に更新します。"
-        } else if path == "/Applications/HS Shot.app" || path.hasSuffix("/Applications/HS Shot.app") {
-            source = "/Volumes/HS Shot/HS Shot.app"
+            instruction = "Wacoを終了し、ターミナルで実行すると、公式のZIPを照合してv\(updateVersion)に更新します。"
+        } else if app.deletingLastPathComponent().lastPathComponent == "Applications" {
+            source = "/Volumes/Waco/Waco.app"
             options = "--local"
-            instruction = "インストールするDMGを1つだけ開き、HS Shotを終了してからターミナルで実行します。"
+            instruction = "インストールするDMGを1つだけ開き、Wacoを終了してからターミナルで実行します。"
         } else {
             source = path
             options = "--local"
-            instruction = "このアプリを今の場所に残し、HS Shotを終了してからターミナルで実行します。"
+            instruction = "このアプリを今の場所に残し、Wacoを終了してからターミナルで実行します。"
         }
         let script = (source + "/Contents/Resources/install.sh").replacingOccurrences(of: "'", with: "'\\''")
         text = "/bin/zsh -f '\(script)' " + options

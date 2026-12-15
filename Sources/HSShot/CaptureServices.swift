@@ -33,7 +33,7 @@ enum CaptureError: LocalizedError {
         case .alreadyCapturing:
             return "別の撮影が進行中です。選択を完了するか、Escキーでキャンセルしてください。"
         case .permissionDenied:
-            return "画面収録の許可が必要です。システム設定 → プライバシーとセキュリティ → 画面収録（画面とシステムオーディオの収録）でHS Shotを許可し、アプリを再起動してください。"
+            return "画面収録の許可が必要です。システム設定 → プライバシーとセキュリティ → 画面収録（画面とシステムオーディオの収録）でWacoを許可し、アプリを再起動してください。"
         case .failed(let detail):
             return "スクリーンショットを保存できませんでした。\(detail)"
         }

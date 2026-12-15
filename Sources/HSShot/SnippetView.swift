@@ -239,7 +239,7 @@ struct SnippetView: View {
     private func importBook() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
-        panel.message = "HS Shotから書き出したスニペットを追加します。すでにある項目は上書きしません。"
+        panel.message = "Wacoから書き出したスニペットを追加します。すでにある項目は上書きしません。"
         if panel.runModal() == .OK, let url = panel.url {
             attempt {
                 let count = store.book.entries.count
@@ -258,7 +258,7 @@ struct SnippetView: View {
     private func exportBook() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "HS Shot スニペット.json"
+        panel.nameFieldStringValue = "Waco スニペット.json"
         panel.message = "全フォルダのスニペットを暗号化なしで書き出します。保存先にご注意ください。"
         if panel.runModal() == .OK, let url = panel.url {
             attempt {

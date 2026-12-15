@@ -60,6 +60,7 @@ struct LocalVault {
     }
 
     private func context(_ name: String) -> Data {
+        // These bytes authenticate existing ciphertext and must survive product renames.
         Data("HS Shot/v1/\(directory.lastPathComponent)/\(name)".utf8)
     }
 
@@ -108,7 +109,7 @@ private final class VaultKey {
             let key = SymmetricKey(size: .bits256)
             var add = query
             add[kSecValueData] = key.withUnsafeBytes { Data($0) }
-            add[kSecAttrLabel] = "HS Shot · " + account
+            add[kSecAttrLabel] = "Waco · " + account
             status = SecItemAdd(add as CFDictionary, nil)
             if status == errSecSuccess {
                 cached = key

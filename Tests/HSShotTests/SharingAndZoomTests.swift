@@ -23,7 +23,7 @@ final class SharingAndZoomTests: XCTestCase {
         defer { model.autoCopy = previous }
         let initialClipboard = NSPasteboard.general.changeCount
         model.captureFinished(item, purpose: .sharing)
-        let window = try XCTUnwrap(NSApp.windows.first { $0.title == "\(item.title) — HS Shot" })
+        let window = try XCTUnwrap(NSApp.windows.first { $0.title == "\(item.title) — Waco" })
         defer { window.close() }
         XCTAssertTrue(model.activeEditorPreviews.values.contains { $0.item.id == item.id && $0.isEditing })
         XCTAssertEqual(NSPasteboard.general.changeCount, initialClipboard)

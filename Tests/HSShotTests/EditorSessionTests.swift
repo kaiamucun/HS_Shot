@@ -132,7 +132,7 @@ final class EditorSessionTests: XCTestCase {
     @MainActor
     private func editorWindow(title: String) throws -> NSWindow {
         try XCTUnwrap(NSApplication.shared.windows.first {
-            $0.title == "\(title) — HS Shot" && $0.delegate is EditorWindowController
+            $0.title == "\(title) — Waco" && $0.delegate is EditorWindowController
         })
     }
 

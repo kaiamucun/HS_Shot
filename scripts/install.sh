@@ -1,5 +1,5 @@
 #!/bin/zsh -f
-# HS Shot's app-only installer. No package installer, Apple Events or privileged helper.
+# Waco's app-only installer. No package installer, Apple Events or privileged helper.
 set -euo pipefail
 # Keep EXIT cleanup active when errexit fires inside a zsh function.
 setopt POSIX_TRAPS
@@ -7,22 +7,23 @@ export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 unset DITTONORSRC UNZIP UNZIPOPT ZIPINFO ZIPINFOOPT
 
 usage() {
-    print -r -- 'HS Shot をインストールします。起動中の HS Shot は先に ⌘Q で終了してください。
+    print -r -- 'Waco をインストールします。起動中の Waco は先に ⌘Q で終了してください。
 
   /bin/zsh -f scripts/install.sh --local [--destination "/absolute/apps dir"]
-  /bin/zsh -f scripts/install.sh --app "/absolute/HS Shot.app" [--destination "/absolute/apps dir"]
-  /bin/zsh -f scripts/install.sh --zip "/absolute/HS-Shot-X.Y.Z.zip" [--destination "/absolute/apps dir"]
+  /bin/zsh -f scripts/install.sh --app "/absolute/Waco.app" [--destination "/absolute/apps dir"]
+  /bin/zsh -f scripts/install.sh --zip "/absolute/Waco-X.Y.Z.zip" [--destination "/absolute/apps dir"]
   /bin/zsh -f scripts/install.sh --version X.Y.Z [--destination "/absolute/apps dir"]
 
---local    リポジトリの dist/HS Shot.app、同梱スクリプトの場合はそのアプリをコピー
+--local    リポジトリの dist/Waco.app、同梱スクリプトの場合はそのアプリをコピー
 --app      指定したアプリをコピー
 --zip      隣の .zip.sha256 で ZIP を照合して展開
 --version  GitHub Releases の指定バージョンの ZIP と .zip.sha256 を取得
 --destination  インストール先のフォルダ（既定は /Applications）
+旧版の HS Shot.app のみがある場合は、その場所で更新します。
 --help     この説明を表示'
 }
 
-fail() { print -ru2 -- "HS Shot: $*"; exit 1; }
+fail() { print -ru2 -- "Waco: $*"; exit 1; }
 
 mode=''
 input=''
@@ -36,10 +37,11 @@ while (( $# )); do
             mode="$1"
             if [[ "$mode" == --local ]]; then
                 script_dir="${0:A:h}"
-                if [[ "$script_dir" == */"HS Shot.app/Contents/Resources" ]]; then
+                if [[ "$script_dir" == */"Waco.app/Contents/Resources" ||
+                      "$script_dir" == */"HS Shot.app/Contents/Resources" ]]; then
                     input="${script_dir:h:h}"
                 else
-                    input="${script_dir:h}/dist/HS Shot.app"
+                    input="${script_dir:h}/dist/Waco.app"
                 fi
                 mode=--app
             else
@@ -83,12 +85,12 @@ verify_app() {
     local app="$1" plist="$1/Contents/Info.plist" executable="$1/Contents/MacOS/HSShot"
     local unexpected version
     [[ -d "$app" && ! -L "$app" && -f "$plist" && -f "$executable" && -x "$executable" ]] ||
-        fail "HS Shot.app の構成を確認してください。$app"
+        fail "Waco.app の構成を確認してください。$app"
     unexpected="$(/usr/bin/find -P "$app" ! -type f ! -type d -print)" || fail "アプリを確認できません。"
     [[ -z "$unexpected" ]] || fail "リンクまたは特殊なファイルが含まれています。"
     [[ "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$plist")" == jp.huntersite.hsshot &&
        "$(/usr/bin/plutil -extract CFBundleExecutable raw -o - "$plist")" == HSShot ]] ||
-        fail "HS Shot 以外のアプリは処理できません。$app"
+        fail "Waco 以外のアプリは処理できません。$app"
     version="$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$plist")" ||
         fail "バージョンを読み取れません。"
     valid_version "$version" || fail "アプリのバージョンが不正です。"
@@ -99,7 +101,16 @@ verify_app() {
 
 destination="$(checked_path "$destination")"
 [[ "${destination:l}/" != *.app/* ]] || fail "アプリ内にはインストールできません。"
-target="$destination/HS Shot.app"
+# Keep an existing legacy installation at its own path. If both names
+# exist, only the legacy app's own update command targets the old name.
+target="$destination/Waco.app"
+legacy="$destination/HS Shot.app"
+if [[ ( -e "$legacy" || -L "$legacy" ) &&
+      ( ( ! -e "$target" && ! -L "$target" ) || "${0:A:h:h:h}" == "$legacy" ) ]]; then
+    target="$legacy"
+fi
+prefix=Waco
+archive_app=Waco.app
 if [[ "$mode" == --app ]]; then
     input="$(checked_path "$input")"
     [[ "$input" == *.app && "$input" != "$target" && ! "$input" -ef "$target" &&
@@ -112,11 +123,15 @@ else
         original_zip="$input"
         input="$(checked_path "$input")"
         requested="${input:t}"
-        requested="${requested#HS-Shot-}"
+        if [[ "$requested" == HS-Shot-* ]]; then
+            prefix=HS-Shot
+            archive_app="HS Shot.app"
+        fi
+        requested="${requested#$prefix-}"
         requested="${requested%.zip}"
-        [[ "${input:t}" == "HS-Shot-$requested.zip" && -f "$input" &&
+        [[ "${input:t}" == "$prefix-$requested.zip" && -f "$input" &&
            -f "$input.sha256" && ! -L "$input.sha256" ]] ||
-            fail "HS-Shot-X.Y.Z.zip と同じ場所に .zip.sha256 が必要です。"
+            fail "Waco-X.Y.Z.zip と同じ場所に .zip.sha256 が必要です。"
     fi
     valid_version "$requested" || fail "バージョンを X.Y.Z 形式で指定してください。"
 fi
@@ -133,7 +148,7 @@ ObjC.bindFunction("renamex_np", ["int", ["char *", "char *", "unsigned int"]])
 function run(args) {
     const RENAME_SWAP = 2, RENAME_EXCL = 4, RENAME_NOFOLLOW_ANY = 16
     const flags = (args[2] === "swap" ? RENAME_SWAP : RENAME_EXCL) | RENAME_NOFOLLOW_ANY
-    if ($.renamex_np(args[0], args[1], flags) !== 0) throw Error("HS Shot: renamex_np failed")
+    if ($.renamex_np(args[0], args[1], flags) !== 0) throw Error("Waco: renamex_np failed")
 }' "$1" "$2" "$3"
 }
 
@@ -177,12 +192,12 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 work="$(/usr/bin/mktemp -d "$destination/.hs-shot-install.XXXXXXXX")"
-staged="$work/next/HS Shot.app"
+staged="$work/next/$archive_app"
 /bin/mkdir "$work/next"
 
 check_not_running() {
     if /usr/sbin/lsof -nP -t -- "$target/Contents/MacOS/HSShot" > /dev/null 2>"$work/lsof.log"; then
-        fail "HS Shot が起動中です。⌘Q で終了してからやり直してください。"
+        fail "Waco が起動中です。⌘Q で終了してからやり直してください。"
     elif [[ $? != 1 || -s "$work/lsof.log" ]]; then
         fail "起動状態を確認できませんでした。"
     fi
@@ -206,7 +221,7 @@ download() {
 if [[ "$mode" == --app ]]; then
     /usr/bin/ditto --qtn "$input" "$staged"
 else
-    filename="HS-Shot-$requested.zip"
+    filename="$prefix-$requested.zip"
     archive="$work/$filename"
     if [[ "$mode" == --version ]]; then
         download "$filename.sha256" 4096
@@ -225,8 +240,8 @@ else
         fail "SHA-256 またはファイル名が一致しません。"
 
     # Reject unsafe paths and special entries before asking ditto to extract.
-    /usr/bin/zipinfo -1 "$archive" | /usr/bin/awk -F/ '
-        $0 !~ /^(HS Shot[.]app\/|__MACOSX\/)/ || /[[:cntrl:]\\]/ || seen[tolower($0)]++ { exit 1 }
+    /usr/bin/zipinfo -1 "$archive" | /usr/bin/awk -F/ -v app="$archive_app" '
+        NF < 2 || ($1 != app && $1 != "__MACOSX") || /[[:cntrl:]\\]/ || seen[tolower($0)]++ { exit 1 }
         { for (i=1; i<=NF; i++) if ($i==".." || $i=="." || ($i=="" && i<NF)) exit 1 }
         END { if (!NR) exit 1 }
     ' || fail "ZIP のファイル名または構成が不正です。"
@@ -251,4 +266,4 @@ fi
 [[ "$(identity "$target")" == "$new_id" && "$(verify_app "$target")" == "$requested" ]] ||
     fail "インストール後の検証に失敗しました。"
 committed=1
-print -r -- "HS Shot $requested をインストールしました。$target"
+print -r -- "Waco $requested をインストールしました。$target"

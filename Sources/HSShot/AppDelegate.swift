@@ -85,7 +85,7 @@ import UserNotifications
                        screenPermission: model.screenPermission)
         mainWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 800),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-        mainWindow.title = "HS Shot"
+        mainWindow.title = "Waco"
         mainWindow.titlebarAppearsTransparent = true
         mainWindow.titleVisibility = .hidden
         mainWindow.toolbarStyle = .unified
@@ -208,12 +208,12 @@ import UserNotifications
     private func buildMainMenu() {
         let menu = NSMenu()
         let app = NSMenuItem(); menu.addItem(app)
-        let appMenu = NSMenu(); app.submenu = appMenu
-        appMenu.addItem(withTitle: "HS Shotについて", action: #selector(about), keyEquivalent: "")
+        let appMenu = NSMenu(title: "Waco"); app.submenu = appMenu
+        appMenu.addItem(withTitle: "Wacoについて", action: #selector(about), keyEquivalent: "")
         appMenu.addItem(withTitle: "設定…", action: #selector(settings), keyEquivalent: ",")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "HS Shotを隠す", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        appMenu.addItem(withTitle: "HS Shotを終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Wacoを隠す", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Wacoを終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let file = NSMenuItem(); menu.addItem(file); file.submenu = NSMenu(title: "ファイル")
         file.submenu?.addItem(withTitle: "画像・動画を読み込む…", action: #selector(importFile), keyEquivalent: "o")
         file.submenu?.addItem(withTitle: "ライブラリを表示", action: #selector(openLibrary), keyEquivalent: "1")
@@ -242,7 +242,7 @@ import UserNotifications
     private func buildStatusMenu() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let menu = NSMenu()
-        menu.addItem(withTitle: "HS Shot", action: #selector(openLibrary), keyEquivalent: "")
+        menu.addItem(withTitle: "Waco", action: #selector(openLibrary), keyEquivalent: "")
         menu.addItem(.separator())
         for (title, action) in [("範囲を選択  ⌘⇧2", #selector(captureArea)), ("ウィンドウ  ⌘⇧7", #selector(captureWindow)), ("画面全体  ⌘⇧6", #selector(captureScreen)), ("テキストを認識  ⌘⇧8", #selector(captureText)), ("スクロール結合…", #selector(scrollCapture)), ("録画を開始・停止  ⌘⇧9", #selector(toggleRecording))] {
             let item = menu.addItem(withTitle: title, action: action, keyEquivalent: ""); item.target = self
@@ -271,9 +271,9 @@ import UserNotifications
                 checkUpdate.title = checking ? "アップデートを確認中…" : "アップデートを確認…"
                 installUpdate.isHidden = version == nil
                 if let version {
-                    installUpdate.title = downloading ? "ダウンロード中…" : "HS Shotを終了して \(version) にアップデート…"
+                    installUpdate.title = downloading ? "ダウンロード中…" : "Wacoを終了して \(version) にアップデート…"
                 }
-                let description = version.map { "HS Shot · バージョン \($0) にアップデートできます" } ?? "HS Shot"
+                let description = version.map { "Waco · バージョン \($0) にアップデートできます" } ?? "Waco"
                 self.statusItem.button?.image = Self.statusIcon(hasUpdate: version != nil)
                 self.statusItem.button?.setAccessibilityLabel(description)
                 self.statusItem.button?.toolTip = description
@@ -438,7 +438,7 @@ import UserNotifications
         let width: CGFloat = min(560, max(220, size.width))
         let height = max(160, min(600, width * size.height / max(size.width, 1)))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height + 38), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        window.title = "ピン留め · HS Shot"
+        window.title = "ピン留め · Waco"
         window.appearance = NSAppearance(named: .aqua)
         window.level = .floating; window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.isReleasedWhenClosed = false; window.delegate = self
@@ -468,7 +468,7 @@ import UserNotifications
         tutorial.replay()
     }
     @objc private func about() {
-        NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "HS Shot", .credits: NSAttributedString(string: "撮る。整える。伝わる。\nmacOS専用 · ローカルで完結")])
+        NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "Waco", .credits: NSAttributedString(string: "コピー履歴・定型文・画面の撮影と編集を、ひとつのホームで。")])
     }
 }
 

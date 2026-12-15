@@ -11,7 +11,7 @@ enum EditorProjectError: LocalizedError {
         case .invalidData:
             return "編集データを読み込めませんでした。保存済みの画像はコピー・書き出しできます。"
         case .unsupportedVersion:
-            return "この編集データは新しい形式です。HS Shotを更新してから開いてください。保存済みの画像はコピー・書き出しできます。"
+            return "この編集データは新しい形式です。Wacoを更新してから開いてください。保存済みの画像はコピー・書き出しできます。"
         }
     }
 }

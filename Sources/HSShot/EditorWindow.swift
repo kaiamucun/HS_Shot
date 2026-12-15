@@ -71,7 +71,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         savedRevision = document.revision
         self.onClose = onClose
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 790), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "\(title) — HS Shot"
+        window.title = "\(title) — Waco"
         window.minSize = NSSize(width: 900, height: 600)
         window.titlebarAppearsTransparent = true
         window.backgroundColor = NSColor(ShotTheme.background)

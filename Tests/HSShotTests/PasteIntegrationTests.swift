@@ -134,7 +134,7 @@ final class PasteIntegrationTests: XCTestCase {
             try model.editCopiedImage(fixture())
             let preview = try XCTUnwrap(model.activeEditorPreviews.values.first)
             let document = try XCTUnwrap(preview.document)
-            let window = try XCTUnwrap(NSApp.windows.first { $0.title == "コピーした画像 — HS Shot" })
+            let window = try XCTUnwrap(NSApp.windows.first { $0.title == "コピーした画像 — Waco" })
             defer { window.close() }
             XCTAssertTrue(model.library.items.isEmpty)
             XCTAssertTrue(model.resumeEditor())

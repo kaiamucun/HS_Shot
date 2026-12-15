@@ -25,7 +25,7 @@ private struct UpdateVersion: Comparable, Sendable {
 struct SoftwareUpdateRelease: Equatable, Sendable {
     fileprivate let number: UpdateVersion
     let isPrerelease: Bool
-    let isDiskImage: Bool
+    var isDiskImage: Bool { packageName.hasSuffix(".dmg") }
     let hasCommandArchive: Bool
     let packageSize: Int64
     fileprivate let checksumSize: Int64
@@ -33,7 +33,7 @@ struct SoftwareUpdateRelease: Equatable, Sendable {
 
     var version: String { number.text }
     var releaseURL: URL { Self.repository.appendingPathComponent("releases/tag/v" + version) }
-    fileprivate var packageName: String { "HS-Shot-" + version + (isDiskImage ? ".dmg" : ".pkg") }
+    fileprivate let packageName: String
     fileprivate var packageURL: URL { downloadURL(named: packageName) }
     fileprivate var checksumURL: URL { downloadURL(named: packageName + ".sha256") }
 
@@ -46,7 +46,7 @@ struct SoftwareUpdateRelease: Equatable, Sendable {
         guard !release.draft, release.tag_name.first == "v",
               let version = UpdateVersion(String(release.tag_name.dropFirst())), version > current else { return nil }
         let base = Self.repository.appendingPathComponent("releases/download/v" + version.text)
-        func pair(_ ext: String) -> (GitHubUpdateRelease.Asset, GitHubUpdateRelease.Asset)? {
+        func pair(_ brand: String, _ ext: String) -> (GitHubUpdateRelease.Asset, GitHubUpdateRelease.Asset)? {
             func unique(_ name: String) -> GitHubUpdateRelease.Asset? {
                 let matches = release.assets.filter { $0.name == name }
                 guard matches.count == 1, let asset = matches.first, asset.size > 0,
@@ -54,17 +54,20 @@ struct SoftwareUpdateRelease: Equatable, Sendable {
                       asset.browser_download_url == base.appendingPathComponent(name).absoluteString else { return nil }
                 return asset
             }
-            let name = "HS-Shot-" + version.text + "." + ext
+            let name = brand + "-" + version.text + "." + ext
             guard let file = unique(name), let checksum = unique(name + ".sha256"),
                   checksum.size <= 4096 else { return nil }
             return (file, checksum)
         }
-        let diskImage = pair("dmg")
-        guard let (package, checksum) = diskImage ?? pair("pkg") else { return nil }
+        // A release can also publish compatibility assets for older HS Shot clients.
+        let installer = pair("Waco", "dmg") ?? pair("Waco", "pkg") ??
+            pair("HS-Shot", "dmg") ?? pair("HS-Shot", "pkg")
+        guard let (package, checksum) = installer else { return nil }
         self.number = version
         self.isPrerelease = release.prerelease
-        self.isDiskImage = diskImage != nil
-        self.hasCommandArchive = pair("zip") != nil
+        self.packageName = package.name
+        // The bundled installer requests this exact archive with --version.
+        self.hasCommandArchive = pair("Waco", "zip") != nil
         self.packageSize = package.size
         self.checksumSize = checksum.size
         self.publishedDigest = package.digest
@@ -169,7 +172,7 @@ struct SoftwareUpdateService: Sendable {
         guard actual == expected else { throw SoftwareUpdateError.digestMismatch }
         try Task.checkCancellation()
         // An installer can still be reading the result of a previous download.
-        let directory = temporaryDirectory.appendingPathComponent("HSShot-Update-" + UUID().uuidString, isDirectory: true)
+        let directory = temporaryDirectory.appendingPathComponent("Waco-Update-" + UUID().uuidString, isDirectory: true)
         try files.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         let package = directory.appendingPathComponent(release.packageName)
         do {
@@ -183,7 +186,7 @@ struct SoftwareUpdateService: Sendable {
 
     private func request(for url: URL) -> URLRequest {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
-        request.setValue("HS-Shot-Updater", forHTTPHeaderField: "User-Agent")
+        request.setValue("Waco-Updater", forHTTPHeaderField: "User-Agent")
         return request
     }
 

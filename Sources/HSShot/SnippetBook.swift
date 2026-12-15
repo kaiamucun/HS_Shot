@@ -17,7 +17,7 @@ enum SnippetError: LocalizedError {
         case .staleClipboard: return "確認中にコピー内容が変わりました。「戻る」からもう一度確認してください。"
         case .staleTemplate: return "スニペットが変更または削除されました。一度閉じて選び直してください。"
         case .missingFolder: return "同期先が見つからないか、別のフォルダに変わっています。「管理」から同期先を選び直してください。"
-        case let .invalidFile(name): return "「\(name)」を開けません。HS ShotのJSONファイルか確認してください。"
+        case let .invalidFile(name): return "「\(name)」を開けません。WacoのJSONファイルか確認してください。"
         case .syncSettingsChanged: return "別の画面で同期設定が変わりました。保存先を確認してからやり直してください。"
         }
     }

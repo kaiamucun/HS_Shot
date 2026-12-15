@@ -275,7 +275,7 @@ struct SettingsView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 7) {
                             Text(model.screenPermission ? "画面の撮影が許可されています" : "撮影にはmacOSの許可が必要です").font(.system(size: 13, weight: .medium))
-                            Text("システム設定 → プライバシーとセキュリティ → 画面収録\nHS Shotを許可した後、アプリを再起動してください。")
+                            Text("システム設定 → プライバシーとセキュリティ → 画面収録\nWacoを許可した後、アプリを再起動してください。")
                                 .font(.system(size: 11)).lineSpacing(4).foregroundStyle(ShotTheme.muted)
                         }
                         Spacer()
@@ -313,7 +313,7 @@ struct SettingsView: View {
                         Text(message).font(.system(size: 11)).foregroundStyle(ShotTheme.muted)
                     }
                 }
-                Text("HS Shot \(version) · macOS native\n撮影・編集・画像の文字認識は、このMac内で処理します。")
+                Text("Waco \(version) · macOS native\n撮影・編集・画像の文字認識は、このMac内で処理します。")
                     .font(.system(size: 10)).lineSpacing(5).foregroundStyle(ShotTheme.muted)
             }.padding(30).frame(maxWidth: 850, alignment: .leading)
         }
@@ -338,7 +338,7 @@ private struct AvailableUpdateBanner: View {
                 Image(systemName: "arrow.down.circle.fill")
                     .font(.title3).foregroundStyle(ShotTheme.accent)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("HS Shot \(version) にアップデートできます")
+                    Text("Waco \(version) にアップデートできます")
                         .font(.system(size: 12, weight: .semibold))
                     Text(updates.installNotice).font(.caption).foregroundStyle(ShotTheme.muted)
                     if let message = updates.message {

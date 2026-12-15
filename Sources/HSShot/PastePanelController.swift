@@ -250,7 +250,7 @@ struct ManualCopyOrigin {
         if panel == nil {
             let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 850, height: 526),
                                  styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-            window.title = "クリップボード · HS Shot"
+            window.title = "クリップボード · Waco"
             window.contentMinSize = NSSize(width: 780, height: 460)
             window.isReleasedWhenClosed = false
             window.delegate = self

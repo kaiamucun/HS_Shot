@@ -33,7 +33,7 @@ struct ShotMascot: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("HS Shotのマスコット、\(Self.name)")
-        .help("HS Shotのマスコット「\(Self.name)」")
+        .accessibilityLabel("Wacoのマスコット、\(Self.name)")
+        .help("Wacoのマスコット「\(Self.name)」")
     }
 }

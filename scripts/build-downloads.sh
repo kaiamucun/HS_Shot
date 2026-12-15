@@ -1,19 +1,24 @@
 #!/bin/zsh -f
-# Build the two distributable files and an offline index for this build.
+# Build current and backward-compatible downloads and an offline index for this build.
 set -euo pipefail
 cd "${0:A:h:h}"
-app="dist/HS Shot.app"
+app="dist/Waco.app"
 version="$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"
 [[ "$version" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]] || exit 1
 [[ -x "$app/Contents/Resources/install.sh" ]] && cmp scripts/install.sh "$app/Contents/Resources/install.sh" ||
     { print -ru2 -- "Rebuild with ./scripts/build-app.sh first."; exit 1; }
 case "${1:-}" in
-  "") ./scripts/build-zip.sh; ./scripts/build-dmg.sh ;;
+  "")
+    ./scripts/build-zip.sh
+    ./scripts/build-dmg.sh
+    ./scripts/build-pkg.sh
+    ./scripts/build-legacy-updates.sh
+    ;;
   --page-only) ;;
   *) print -ru2 -- "Usage: $0 [--page-only]"; exit 1 ;;
 esac
 
-base="HS-Shot-$version"
+base="Waco-$version"
 video="$PWD/scripts/media/hs-shot-tour-v1.5.mp4"
 [[ -s "$video" ]] || { print -ru2 -- "Missing video: $video"; exit 1; }
 icon="$PWD/.build/HSShot.iconset/icon_128x128.png"

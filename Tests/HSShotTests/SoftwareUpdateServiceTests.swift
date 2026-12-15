@@ -26,8 +26,9 @@ final class SoftwareUpdateServiceTests: XCTestCase {
 
     private func release(_ version: String, prerelease: Bool = false, draft: Bool = false,
                          checksumName: String? = nil, packageSource: String? = nil, packageSize: Int? = nil,
-                         packageState: String = "uploaded", manifest: Data? = nil, format: String = "pkg") -> [String: Any] {
-        let name = "HS-Shot-" + version + "." + format
+                         packageState: String = "uploaded", manifest: Data? = nil, format: String = "pkg",
+                         brand: String = "HS-Shot") -> [String: Any] {
+        let name = brand + "-" + version + "." + format
         let prefix = repository + "/releases/download/v" + version + "/"
         let manifestName = checksumName ?? name + ".sha256"
         let data = manifest ?? checksum(for: name, bytes: bytes)
@@ -75,16 +76,62 @@ final class SoftwareUpdateServiceTests: XCTestCase {
         let zip = release("1.5.0", format: "zip")
         var combined = dmg
         combined["assets"] = try [dmg, pkg, zip].flatMap { try XCTUnwrap($0["assets"] as? [[String: Any]]) }
-        for (candidate, hasCommand) in [(dmg, false), (combined, true)] {
+        for candidate in [dmg, combined] {
             let updates = try service([candidate])
             let result = try await updates.check(currentVersion: "1.4.1")
             let next = try XCTUnwrap(result)
             XCTAssertTrue(next.isDiskImage)
-            XCTAssertEqual(next.hasCommandArchive, hasCommand)
+            XCTAssertFalse(next.hasCommandArchive, "Waco's installer cannot use a legacy ZIP")
             let diskImage = try await updates.download(next)
             XCTAssertEqual(diskImage.lastPathComponent, "HS-Shot-1.5.0.dmg")
             XCTAssertEqual(try Data(contentsOf: diskImage), bytes)
         }
+    }
+
+    func testWacoInstallersTakePrecedenceAndUseVerifiedOfficialFilenames() async throws {
+        let legacy = release("1.5.1", format: "dmg")
+        let package = release("1.5.1", brand: "Waco")
+        let image = release("1.5.1", format: "dmg", brand: "Waco")
+        let archive = release("1.5.1", format: "zip", brand: "Waco")
+        let incomplete = release("1.5.1", packageState: "starter", format: "dmg", brand: "Waco")
+        for (inputs, filename, command) in [
+            ([image], "Waco-1.5.1.dmg", false),
+            ([package], "Waco-1.5.1.pkg", false),
+            ([legacy, package, image, archive], "Waco-1.5.1.dmg", true),
+            ([legacy, incomplete, package], "Waco-1.5.1.pkg", false),
+            ([legacy, incomplete], "HS-Shot-1.5.1.dmg", false)
+        ] {
+            var combined = inputs[0]
+            combined["assets"] = try inputs.flatMap { try XCTUnwrap($0["assets"] as? [[String: Any]]) }
+            let updates = try service([combined])
+            let result = try await updates.check(currentVersion: "1.5.0")
+            let next = try XCTUnwrap(result)
+            XCTAssertEqual(next.releaseURL.absoluteString, repository + "/releases/tag/v1.5.1")
+            XCTAssertEqual(next.isDiskImage, filename.hasSuffix(".dmg"))
+            XCTAssertEqual(next.hasCommandArchive, command)
+            let file = try await updates.download(next)
+            XCTAssertEqual(file.lastPathComponent, filename)
+            XCTAssertEqual(try Data(contentsOf: file), bytes)
+        }
+    }
+
+    func testWacoRejectsMismatchedNamesAndForeignURLsWithoutMixingBrands() async throws {
+        let invalid = release("1.5.1", manifest: checksum(for: "HS-Shot-1.5.1.dmg", bytes: bytes),
+                              format: "dmg", brand: "Waco")
+        let updates = try service([
+            invalid,
+            release("1.5.2", checksumName: "HS-Shot-1.5.2.dmg.sha256", format: "dmg", brand: "Waco"),
+            release("1.5.3", packageSource: repository + "/releases/download/v1.5.3/HS-Shot-1.5.3.pkg", brand: "Waco"),
+            release("1.5.4", packageSource: "https://example.com/Waco-1.5.4.pkg", brand: "Waco")
+        ])
+        let result = try await updates.check(currentVersion: "1.5.0")
+        let candidate = try XCTUnwrap(result)
+        XCTAssertEqual(candidate.version, "1.5.1")
+        do {
+            _ = try await updates.download(candidate)
+            XCTFail("The legacy filename must not validate the renamed disk image")
+        } catch let error as SoftwareUpdateError { XCTAssertEqual(error, .invalidChecksum) }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [])
     }
 
     func testDamagedDiskImageManifestAndUntrustedLinksCannotPassAsUpdates() async throws {
@@ -103,7 +150,7 @@ final class SoftwareUpdateServiceTests: XCTestCase {
     func testIncompleteDiskImageAndWrongCommandArchiveKeepLegacyPackageWorking() async throws {
         let pkg = release("1.5.0")
         let dmg = release("1.5.0", packageState: "starter", format: "dmg")
-        let zip = release("1.5.0", packageSource: "https://example.com/zip", format: "zip")
+        let zip = release("1.5.0", packageSource: "https://example.com/zip", format: "zip", brand: "Waco")
         var combined = pkg
         combined["assets"] = try [pkg, dmg, zip].flatMap { try XCTUnwrap($0["assets"] as? [[String: Any]]) }
         let updates = try service([combined])

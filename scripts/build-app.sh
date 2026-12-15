@@ -6,7 +6,13 @@ swift build --build-system native -c release --arch arm64
 ARM_PRODUCT_DIR="$(swift build --build-system native -c release --arch arm64 --show-bin-path)"
 swift build --build-system native -c release --arch x86_64
 INTEL_PRODUCT_DIR="$(swift build --build-system native -c release --arch x86_64 --show-bin-path)"
-APP_DIR="$PROJECT_DIR/dist/HS Shot.app"
+APP_DIR="$PROJECT_DIR/dist/Waco.app"
+[[ ! -L "$APP_DIR" ]] || { print -ru2 -- "Refusing linked build destination: $APP_DIR"; exit 1; }
+if [[ -e "$APP_DIR" ]]; then
+    [[ "$(plutil -extract CFBundleIdentifier raw "$APP_DIR/Contents/Info.plist")" == jp.huntersite.hsshot &&
+       -z "$(find -P "$APP_DIR" -type l -print)" ]] ||
+        { print -ru2 -- "Unexpected build destination: $APP_DIR"; exit 1; }
+fi
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources" "$PROJECT_DIR/.build/HSShot.iconset"
 lipo -create "$ARM_PRODUCT_DIR/HSShot" "$INTEL_PRODUCT_DIR/HSShot" -output "$APP_DIR/Contents/MacOS/HSShot"
 cp "$PROJECT_DIR/Resources/Info.plist" "$APP_DIR/Contents/Info.plist"

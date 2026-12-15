@@ -4,7 +4,7 @@ import UserNotifications
 
 @MainActor
 final class AppUpdateController: ObservableObject {
-    static let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.5.0"
+    static let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.5.1"
     private static let interval: TimeInterval = 6 * 60 * 60
 
     @Published private(set) var availableVersion: String?
@@ -39,8 +39,8 @@ final class AppUpdateController: ObservableObject {
     var commandVersion: String? { release?.hasCommandArchive == true ? release?.version : nil }
     var installNotice: String {
         usesDiskImage
-            ? "ダウンロード後に下書きを保存し、DMGを開いてHS Shotを終了します。アプリをApplicationsにドラッグしてください。"
-            : "ダウンロード後は編集中の下書きを保存し、インストーラを開いてHS Shotを終了します。"
+            ? "ダウンロード後に下書きを保存し、DMGを開いてWacoを終了します。アプリをApplicationsにドラッグしてください。"
+            : "ダウンロード後は編集中の下書きを保存し、インストーラを開いてWacoを終了します。"
     }
     private var started = false
     private var checkingAutomatically = false
@@ -57,7 +57,7 @@ final class AppUpdateController: ObservableObject {
                   download: { try await service.download($0) }, notify: { version in
             guard Bundle.main.bundleURL.pathExtension == "app" else { return }
             let content = UNMutableNotificationContent()
-            content.title = "HS Shot のアップデートがあります"
+            content.title = "Waco のアップデートがあります"
             content.body = "v\(version) を利用できます。通知を開くと更新できます。"
             try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "hs-shot-update", content: content, trigger: nil))
         }, requestPermission: {
@@ -116,7 +116,7 @@ final class AppUpdateController: ObservableObject {
                 guard let self, !Task.isCancelled else { return }
                 release = result
                 availableVersion = result?.version
-                message = result == nil ? "HS Shot v\(version) は最新版です。" : nil
+                message = result == nil ? "Waco v\(version) は最新版です。" : nil
                 notifyIfNeeded()
             } catch {
                 guard let self, !Task.isCancelled else { return }
@@ -140,7 +140,7 @@ final class AppUpdateController: ObservableObject {
             else {
                 notificationsEnabled = false
                 defaults.set(false, forKey: "updates.systemNotifications")
-                message = "macOSの「システム設定」→「通知」でHS Shotの通知を許可してください。"
+                message = "macOSの「システム設定」→「通知」でWacoの通知を許可してください。"
             }
         }
     }
@@ -179,7 +179,7 @@ final class AppUpdateController: ObservableObject {
                     try? FileManager.default.removeItem(at: package)
                     throw error
                 }
-                message = release.isDiskImage ? "HS ShotをApplicationsへドラッグして更新してください。" : "インストーラの案内に沿って更新してください。"
+                message = release.isDiskImage ? "WacoをApplicationsへドラッグして更新してください。" : "インストーラの案内に沿って更新してください。"
             } catch { message = "アップデートを開始できませんでした。\(error.localizedDescription)" }
         }
     }

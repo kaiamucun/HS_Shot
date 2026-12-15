@@ -55,6 +55,16 @@ import UserNotifications
             guard let window = notification.object as? NSWindow else { return }
             self?.captureHiddenWindows.removeAll { $0 === window }
         }.store(in: &subscriptions)
+        NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
+            .merge(with: NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification))
+            .sink { [weak self] notification in
+                guard let self, let window = notification.object as? NSWindow,
+                      window.windowController is EditorWindowController else { return }
+                let focused = notification.name == NSWindow.didBecomeKeyNotification
+                for (panel, _) in self.quickPanels where panel.isVisible {
+                    self.orderQuickPanel(panel, behind: focused ? window : nil)
+                }
+            }.store(in: &subscriptions)
         model.recorder.$lastError.compactMap { $0 }.sink { [weak self] message in
             guard let self else { return }
             self.restoreAfterCapture(includeWorkspace: true)
@@ -432,18 +442,29 @@ import UserNotifications
         }
     }
 
+    // Keep the editor's tool rail accessible without moving the other previews.
+    private func orderQuickPanel(_ panel: NSPanel, behind editor: NSWindow?) {
+        if let editor {
+            panel.level = .normal
+            panel.order(.below, relativeTo: editor.windowNumber)
+        } else {
+            panel.level = .floating
+            panel.orderFrontRegardless()
+        }
+    }
+
     private func refreshQuickPanels() {
+        let editor = NSApp.keyWindow.flatMap { $0.windowController is EditorWindowController ? $0 : nil }
         for (panel, preview) in quickPanels {
             if preview.isEditing { panel.orderOut(nil) }
-            else { panel.orderFrontRegardless() }
+            else { orderQuickPanel(panel, behind: editor) }
         }
     }
 
     @discardableResult
     private func showQuickAccess(_ item: CaptureItem) -> QuickAccessPreviewState {
-        refreshQuickPanels()
-        // Keep the newest four previews stacked at the lower-left until explicitly dismissed.
-        if quickPanels.count >= 4 { quickPanels.removeFirst().panel.close() }
+        // Reserve the position of an editing preview until it returns or is evicted.
+        if quickPanels.count >= QuickAccessGeometry.capacity { quickPanels.removeFirst().panel.close() }
         let size = QuickAccessGeometry.panelSize(for: CGSize(width: item.width, height: item.height))
         let panel = makePanel(width: size.width, height: size.height)
         panel.isMovableByWindowBackground = true
@@ -453,11 +474,10 @@ import UserNotifications
         })
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let position = NSPoint(x: visible.minX + 20 + CGFloat(quickPanels.count) * 18,
-            y: visible.minY + 20 + CGFloat(quickPanels.count) * 24)
+        let position = QuickAccessGeometry.nextOrigin(in: visible, occupied: quickPanels.map { $0.panel.frame.origin })
         panel.setFrameOrigin(position)
         quickPanels.append((panel, preview))
-        panel.orderFrontRegardless()
+        refreshQuickPanels()
         return preview
     }
 

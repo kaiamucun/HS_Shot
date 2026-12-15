@@ -4,7 +4,7 @@ import UserNotifications
 
 @MainActor
 final class AppUpdateController: ObservableObject {
-    static let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.5.3"
+    static let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.5.4"
     private static let interval: TimeInterval = 6 * 60 * 60
 
     @Published private(set) var availableVersion: String?

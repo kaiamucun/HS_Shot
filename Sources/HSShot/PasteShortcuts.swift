@@ -78,6 +78,10 @@ struct HistoryKeyGesture {
 }
 
 @MainActor final class PasteShortcuts: ObservableObject {
+    private static let autoPasteKey = "paste.autoPaste"
+    @Published var autoPaste: Bool {
+        didSet { defaults.set(autoPaste, forKey: Self.autoPasteKey) }
+    }
     @Published private(set) var choices: [PasteAction: Int] = [:]
     @Published private(set) var conflicts: Set<PasteAction> = []
     @Published private(set) var doubleCopy = false
@@ -91,7 +95,16 @@ struct HistoryKeyGesture {
     private var firstChange: Int?
     private var pending: Task<Void, Never>?
 
-    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        // An absent preference opts in. Never overwrite an explicit opt-out
+        // when the app launches or macOS changes Accessibility access.
+        autoPaste = defaults.object(forKey: Self.autoPasteKey) as? Bool ?? true
+    }
+
+    func canAutoPaste(to recipient: PasteRecipient?) -> Bool {
+        autoPaste && recipient?.canPaste == true
+    }
 
     func start() {
         for action in PasteAction.allCases {
@@ -158,6 +171,11 @@ struct HistoryKeyGesture {
     func setDoubleCopy(_ enabled: Bool) {
         doubleCopy = enabled
         defaults.set(enabled, forKey: "paste.doubleCopy")
+        observeCopies()
+    }
+
+    func accessibilityChanged(_ allowed: Bool) {
+        guard doubleCopy, listening != allowed else { return }
         observeCopies()
     }
 

@@ -17,6 +17,7 @@ enum EditorWindow {
 
     @discardableResult
     static func open(sessionID: UUID, document: EditorDocument, title: String, forSharing: Bool = false,
+                     inheritedEdits: EditorSnapshot? = nil,
                      onSave: @escaping (NSImage) throws -> Void,
                      onAutosave: ((NSImage) throws -> Void)? = nil, autosaveDelay: TimeInterval = 0.7,
                      onClose: @escaping () -> Void) -> NSWindow {
@@ -32,6 +33,12 @@ enum EditorWindow {
             onClose()
         }
         controllers[sessionID] = controller
+        if let inheritedEdits {
+            // Apply masks before the first visible frame, after autosave observes
+            // revisions. Undo can remove the whole transfer in one step.
+            document.change { $0 = inheritedEdits }
+            document.statusMessage = { L("編集を引き継ぎました。黒塗りや切り抜きの位置を確認してください") }
+        }
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -286,8 +293,8 @@ private struct EditorWorkspace: View {
             }
             Divider().overlay(ShotTheme.border)
             VStack(alignment: .leading, spacing: 12) {
-                inspectorLabel(L("スタイル"))
                 if ![EditorTool.redact, .pixelate, .crop].contains(inspectorTool) {
+                    inspectorLabel(L("スタイル"))
                     ColorPicker(L("カラー"), selection: Binding(get: { Color(nsColor: document.inspectorColor) }, set: { document.setColor(NSColor($0)) }), supportsOpacity: false)
                         .font(.system(size: 12))
                     HStack(spacing: 9) {
@@ -319,9 +326,15 @@ private struct EditorWorkspace: View {
             }
             if document.tool == .select {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(document.selectedAnnotation.map(AnnotationCanvas.selectionHelp) ?? L("クリックで選択、ドラッグで移動。文字はダブルクリックで修正、矢印・線は両端の丸で調整できます。"))
+                    Text(document.selectedAnnotation.map(AnnotationCanvas.selectionHelp) ?? L("クリックで選択、ドラッグで移動。図形は四隅、矢印・線は両端で調整。文字はダブルクリックで修正できます。"))
                         .font(.system(size: 11)).foregroundStyle(ShotTheme.muted)
-                    if document.selectedAnnotationID != nil {
+                    if let selected = document.selectedAnnotation {
+                        if selected.hasCorners {
+                            Text("\(Int(selected.rect.integral.width)) × \(Int(selected.rect.integral.height)) px")
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        }
+                        Text(L("矢印キーで 1 px、Shift＋矢印キーで 10 px 移動"))
+                            .font(.system(size: 11)).foregroundStyle(ShotTheme.muted)
                         Button(role: .destructive, action: document.removeSelected) {
                             Label(L("選択した注釈を削除"), systemImage: "trash")
                         }.font(.system(size: 11))

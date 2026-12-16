@@ -13,6 +13,35 @@ import XCTest
 }
 
 final class PasteDeliveryTests: XCTestCase {
+    @MainActor func testAutoPasteStartsOnButRequiresAnEligibleDestinationAndRespectsOptOut() throws {
+        let suite = "Waco.AutoPasteTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            XCTAssertTrue(defaults.persistentDomain(forName: suite)?.isEmpty ?? true)
+        }
+        let destination = FakePasteDestination()
+        let settings = PasteShortcuts(defaults: defaults)
+        XCTAssertTrue(settings.autoPaste)
+        XCTAssertFalse(settings.canAutoPaste(to: nil))
+        XCTAssertTrue(settings.canAutoPaste(to: destination))
+        destination.canPaste = false
+        XCTAssertFalse(settings.canAutoPaste(to: destination))
+        XCTAssertTrue(settings.autoPaste)
+        destination.canPaste = true
+        settings.autoPaste = false
+        XCTAssertFalse(settings.canAutoPaste(to: destination))
+        let reopened = PasteShortcuts(defaults: defaults)
+        reopened.start()
+        defer { reopened.stop() }
+        XCTAssertFalse(reopened.autoPaste)
+        XCTAssertEqual(reopened.choices[.history], 0)
+        XCTAssertFalse(reopened.doubleCopy)
+        XCTAssertNil(defaults.object(forKey: "clipboard.enabled"))
+        reopened.autoPaste = true
+        XCTAssertTrue(PasteShortcuts(defaults: defaults).canAutoPaste(to: destination))
+    }
+
     @MainActor func testOnlyOriginalFocusedRecipientReceivesPasteOnce() async {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }

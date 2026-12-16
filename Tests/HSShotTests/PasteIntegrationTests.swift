@@ -236,6 +236,178 @@ final class PasteIntegrationTests: XCTestCase {
 }
 
 extension PasteIntegrationTests {
+    @MainActor func testQuickHistoryStartsWithRecentCopiesOnlyAndKeepsTheChosenItemInDetails() throws {
+        try withPanel { panel, board in
+            let change = board.changeCount
+            var old = ClipItem(kind: .text, text: "東京 1")
+            old.createdAt.addTimeInterval(-120)
+            let latest = ClipItem(kind: .url, text: "https://example.org")
+            let image = try XCTUnwrap(NSImage(data: fixture()))
+            _ = try panel.model.library.add(image: image, title: "画面")
+            [old, latest].forEach(panel.store.insert)
+            panel.store.togglePin(old.id)
+            panel.kind = .image
+            panel.includeCaptures = true
+            panel.lengthFilter = PasteLengthFilter(minimum: 100)
+            panel.query = "古い検索"
+            panel.selection.toggle(old.id)
+            let window = panel.preparePanel(quick: true)
+            XCTAssertTrue(window.styleMask.contains(.nonactivatingPanel))
+            XCTAssertTrue(window.canBecomeKey)
+            XCTAssertFalse(window.isVisible)
+            XCTAssertLessThan(window.frame.width, 500)
+            XCTAssertEqual(panel.rows.map(\.id), [latest.id, old.id])
+            XCTAssertTrue(panel.selection.order.isEmpty)
+            _ = panel.preparePanel(quick: false)
+            XCTAssertEqual(panel.rows.first?.id, old.id)
+            XCTAssertEqual(panel.selectedEntries(in: panel.rows).first?.id, latest.id)
+            _ = panel.preparePanel(quick: true)
+            panel.quickPinnedOnly = true
+            XCTAssertEqual(panel.rows.map(\.id), [old.id])
+            panel.quickPinnedOnly = false
+            panel.query = "example"
+            panel.selection.focus(latest.id)
+            let details = panel.preparePanel(quick: false)
+            XCTAssertFalse(details.styleMask.contains(.nonactivatingPanel))
+            XCTAssertEqual(panel.query, "example")
+            XCTAssertEqual(panel.selectedEntries(in: panel.rows).first?.id, latest.id)
+            panel.query = ""
+            XCTAssertEqual(panel.rows.map(\.id), [old.id, latest.id])
+            XCTAssertEqual(board.changeCount, change)
+        }
+    }
+
+    @MainActor func testEmptyPinnedViewAndModifiedClicksCannotActOnUnrelatedItems() throws {
+        try withPanel { panel, board in
+            let clip = ClipItem(kind: .text, text: "検索対象")
+            panel.store.insert(clip)
+            let initial = board.changeCount
+            _ = panel.preparePanel(quick: true)
+            panel.chooseQuickHistory(clip.id, modifiers: .control)
+            panel.chooseQuickHistory(clip.id, modifiers: [.option, .command])
+            panel.quickPinnedOnly = true
+            XCTAssertTrue(panel.rows.isEmpty)
+            XCTAssertTrue(panel.handleHistoryKey(kVK_Delete, flags: .command, textSelected: false, repeated: false))
+            XCTAssertNil(panel.deletion)
+            XCTAssertTrue(panel.isQuickHistory)
+            panel.chooseQuickHistory(clip.id, modifiers: .command)
+            XCTAssertTrue(panel.selection.order.isEmpty)
+            XCTAssertEqual(board.changeCount, initial)
+        }
+    }
+
+    @MainActor func testQuickHistoryCyclesChronologicallyAndNeverPastesAStaleClick() throws {
+        try withPanel { panel, board in
+            var old = ClipItem(kind: .text, text: "ピン")
+            old.createdAt.addTimeInterval(-120)
+            var previous = ClipItem(kind: .text, text: "ひとつ前")
+            previous.createdAt.addTimeInterval(-60)
+            let latest = ClipItem(kind: .text, text: "最新")
+            [old, previous, latest].forEach(panel.store.insert)
+            panel.store.togglePin(old.id)
+            _ = panel.preparePanel(quick: true)
+            let initial = board.changeCount
+            panel.recordHistoryPress([.command, .shift])
+            panel.historyModifiersChanged([])
+            XCTAssertEqual(board.changeCount, initial)
+            panel.recordHistoryPress([.command, .shift])
+            panel.recordHistoryPress([.command, .shift])
+            panel.historyModifiersChanged([])
+            XCTAssertEqual(board.string(forType: .string), previous.text)
+            _ = panel.preparePanel(quick: true)
+            panel.query = "最新"
+            let count = board.changeCount
+            panel.chooseQuickHistory(old.id)
+            panel.store.remove([latest.id])
+            panel.chooseQuickHistory(latest.id)
+            XCTAssertEqual(board.changeCount, count)
+            panel.query = ""
+            panel.chooseQuickHistory(old.id)
+            XCTAssertEqual(board.string(forType: .string), old.text)
+        }
+    }
+
+    @MainActor func testAutoPasteOffStillCopiesAQuickSelectionAndDoesNotChangeCollection() throws {
+        try withPanel { panel, board in
+            panel.shortcuts.autoPaste = false
+            panel.store.insert(ClipItem(kind: .text, text: "手動で貼り付け"))
+            _ = panel.preparePanel(quick: true)
+            XCTAssertFalse(panel.canPasteDirectly)
+            XCTAssertTrue(panel.handleHistoryKey(kVK_Return, flags: [], textSelected: false, repeated: false))
+            XCTAssertEqual(board.string(forType: .string), "手動で貼り付け")
+            XCTAssertTrue(panel.message?.contains("⌘V") == true)
+            XCTAssertFalse(panel.store.enabled)
+        }
+    }
+
+    @MainActor func testQuickSearchAndNumberKeysUseOnlyVisibleTemporaryClips() throws {
+        try withPanel { panel, board in
+            let saved = ClipItem(kind: .text, text: "東京 通常")
+            panel.store.insert(saved)
+            panel.store.temporary = true
+            var image = ClipItem(kind: .image, imageData: try fixture())
+            image.ocr = "東京 写真"
+            image.indexed = true
+            panel.store.insert(image)
+            panel.store.insert(ClipItem(kind: .text, text: "神戸"))
+            _ = panel.preparePanel(quick: true)
+            panel.query = "東京"
+            XCTAssertEqual(panel.rows.map(\.id), [image.id])
+            let initial = board.changeCount
+            panel.chooseQuickHistory(saved.id)
+            XCTAssertEqual(board.changeCount, initial)
+            XCTAssertTrue(panel.handleHistoryKey(kVK_ANSI_1, flags: .command, textSelected: false, repeated: false))
+            XCTAssertEqual(board.data(forType: .png), image.imageData)
+            XCTAssertTrue(board.types?.contains(.init("org.nspasteboard.TransientType")) == true)
+        }
+    }
+
+    @MainActor func testQuickHistoryRendersInBothLanguagesWithoutWritingToTheBoard() throws {
+        let language = AppLanguage.shared
+        let original = language.selection
+        defer { language.selection = original }
+        for choice in [AppLanguage.Selection.japanese, .english] {
+            language.selection = choice
+            try withPanel { panel, board in
+                let change = board.changeCount
+                let window = panel.preparePanel(quick: true)
+                let host = try XCTUnwrap(window.contentView)
+                @MainActor func snapshot(_ name: String) throws {
+                    host.layoutSubtreeIfNeeded()
+                    XCTAssertLessThanOrEqual(host.fittingSize.width, window.frame.width + 1)
+                    XCTAssertLessThanOrEqual(host.fittingSize.height, window.frame.height + 1)
+                    let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                    host.cacheDisplay(in: host.bounds, to: rep)
+                    if let directory = ProcessInfo.processInfo.environment["HSSHOT_RENDER_TEST_DIR"] {
+                        let path = URL(fileURLWithPath: directory).appendingPathComponent("quick-\(choice.rawValue)-\(name).png")
+                        try rep.representation(using: .png, properties: [:])?.write(to: path)
+                    }
+                }
+                try snapshot("empty")
+                let clips = [
+                    ClipItem(kind: .text, text: "明日の打ち合わせは 14 時からです。"),
+                    ClipItem(kind: .url, text: "https://example.org/design/clipboard"),
+                    ClipItem(kind: .color, text: "#2E6EDD"),
+                    ClipItem(kind: .files, files: [URL(fileURLWithPath: "/tmp/新規提案書.pdf")]),
+                    ClipItem(kind: .text, text: String(repeating: "長い文章の例。", count: 40) + "東京オフィスに集合"),
+                    ClipItem(kind: .text, text: "東京駅からのアクセス"),
+                    ClipItem(kind: .text, text: "Follow up on the design review"),
+                    ClipItem(kind: .text, text: "サンプル")
+                ]
+                for (offset, var clip) in clips.enumerated() {
+                    clip.createdAt.addTimeInterval(Double(-60 * offset))
+                    panel.store.insert(clip)
+                }
+                panel.store.togglePin(clips[3].id)
+                try snapshot("list")
+                panel.query = "東京"
+                try snapshot("search")
+                XCTAssertEqual(board.changeCount, change)
+                XCTAssertFalse(window.isVisible)
+            }
+        }
+    }
+
     @MainActor func testSpaceExpandsHistoryWithoutTakingSpacesFromSearchOrEditing() throws {
         try withPanel { panel, board in
             panel.store.insert(ClipItem(kind: .text, text: "さんぽ 犬"))

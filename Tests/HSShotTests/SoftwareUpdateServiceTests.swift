@@ -46,6 +46,33 @@ final class SoftwareUpdateServiceTests: XCTestCase {
         return stubService()
     }
 
+    private func signedRelease(_ version: String, key: Curve25519.Signing.PrivateKey,
+                               prerelease: Bool = false, manifest: Data? = nil) throws -> [String: Any] {
+        let name = "Waco-\(version).zip"
+        let data = manifest ?? checksum(for: name, bytes: bytes)
+        var image = release(version, prerelease: prerelease, format: "dmg", brand: "Waco")
+        let zip = release(version, manifest: data, format: "zip", brand: "Waco")
+        var assets = try [image, zip].flatMap { try XCTUnwrap($0["assets"] as? [[String: Any]]) }
+        let url = repository + "/releases/download/v\(version)/" + name + ".sig"
+        let signature = try key.signature(for: data)
+        routes[url] = .init(data: signature)
+        assets.append(["name": name + ".sig", "size": signature.count, "state": "uploaded", "browser_download_url": url])
+        image["assets"] = assets
+        return image
+    }
+
+    private func assertAutomaticFailure(_ updates: SoftwareUpdateService, _ release: SoftwareUpdateRelease,
+                                        key: Data, expected: SoftwareUpdateError,
+                                        file: StaticString = #filePath, line: UInt = #line) async throws {
+        do {
+            _ = try await updates.downloadAutomaticUpdate(release, publicKey: key)
+            XCTFail("An unverified archive must never be staged", file: file, line: line)
+        } catch let error as SoftwareUpdateError {
+            XCTAssertEqual(error, expected, file: file, line: line)
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [], file: file, line: line)
+    }
+
     private func stubService() -> SoftwareUpdateService {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [UpdateStub.self]
@@ -68,6 +95,116 @@ final class SoftwareUpdateServiceTests: XCTestCase {
         XCTAssertEqual(result?.releaseURL.absoluteString, repository + "/releases/tag/v1.10.0")
         let none = try await updates.check(currentVersion: "1.10.0")
         XCTAssertNil(none)
+    }
+
+    func testAutomaticDownloadSelectsOnlyStableAndStagesSignedChecksumBesideZIP() async throws {
+        let key = Curve25519.Signing.PrivateKey()
+        let updates = try service([signedRelease("2.0.0", key: key, prerelease: true), signedRelease("1.6.0", key: key)])
+        let latest = try await updates.check(currentVersion: "1.5.0")
+        let preview = try XCTUnwrap(latest)
+        XCTAssertEqual(preview.version, "2.0.0")
+        XCTAssertFalse(preview.supportsAutomaticUpdate)
+        try await assertAutomaticFailure(updates, preview, key: key.publicKey.rawRepresentation, expected: .invalidSignature)
+        let stable = try await updates.check(currentVersion: "1.5.0", stableOnly: true)
+        let next = try XCTUnwrap(stable)
+        XCTAssertEqual(next.version, "1.6.0")
+        XCTAssertTrue(next.supportsAutomaticUpdate)
+        XCTAssertTrue(next.hasCommandArchive)
+        async let first = updates.downloadAutomaticUpdate(next, publicKey: key.publicKey.rawRepresentation)
+        async let second = updates.downloadAutomaticUpdate(next, publicKey: key.publicKey.rawRepresentation)
+        let results = try await [first, second]
+        XCTAssertNotEqual(results[0].archive, results[1].archive)
+        let name = "Waco-1.6.0.zip"
+        let manifest = checksum(for: name, bytes: bytes)
+        for (archive, digest) in results {
+            let folder = archive.deletingLastPathComponent()
+            let attributes = try FileManager.default.attributesOfItem(atPath: folder.path)
+            XCTAssertTrue(folder.lastPathComponent.hasPrefix("Waco-Update-"))
+            XCTAssertEqual(attributes[.posixPermissions] as? NSNumber, 0o700)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted(), [name, name + ".sha256"])
+            XCTAssertEqual(archive.lastPathComponent, name)
+            XCTAssertEqual(try Data(contentsOf: archive), bytes)
+            XCTAssertEqual(try Data(contentsOf: archive.appendingPathExtension("sha256")), manifest)
+            XCTAssertEqual(digest, String(decoding: manifest.prefix(64), as: UTF8.self))
+        }
+    }
+
+    func testAutomaticUpdateRequiresUniqueOfficialAssetsOfExpectedSizes() async throws {
+        let key = Curve25519.Signing.PrivateKey()
+        var candidate = try signedRelease("1.6.0", key: key)
+        let assets = try XCTUnwrap(candidate["assets"] as? [[String: Any]])
+        let signature = try XCTUnwrap(assets.last)
+        var invalid = [Array(assets.dropLast()), assets + [signature]]
+        for (index, field, value) in [(2, "size", 536_870_913 as Any), (3, "size", 65), (4, "size", 63),
+                                     (4, "browser_download_url", "https://example.org/file.sig"), (4, "state", "starter")] {
+            var changed = assets
+            changed[index][field] = value
+            invalid.append(changed)
+        }
+        for incomplete in invalid {
+            candidate["assets"] = incomplete
+            let updates = try service([candidate])
+            let stable = try await updates.check(currentVersion: "1.5.0", stableOnly: true)
+            let next = try XCTUnwrap(stable)
+            XCTAssertTrue(next.isDiskImage)
+            XCTAssertFalse(next.supportsAutomaticUpdate)
+            try await assertAutomaticFailure(updates, next, key: key.publicKey.rawRepresentation, expected: .invalidSignature)
+        }
+    }
+
+    func testAutomaticDownloadRejectsWrongKeyAndNoncanonicalSignedManifests() async throws {
+        let key = Curve25519.Signing.PrivateKey()
+        let updates = try service([signedRelease("1.6.0", key: key)])
+        let result = try await updates.check(currentVersion: "1.5.0")
+        let next = try XCTUnwrap(result)
+        for badKey in [Data(), Curve25519.Signing.PrivateKey().publicKey.rawRepresentation] {
+            try await assertAutomaticFailure(updates, next, key: badKey, expected: .invalidSignature)
+        }
+        let digest = String(decoding: checksum(for: "Waco-1.6.0.zip", bytes: bytes).prefix(64), as: UTF8.self)
+        for line in [digest + "  Waco-1.6.1.zip\n", digest + " *Waco-1.6.0.zip\n",
+                     digest + "  Waco-1.6.0.zip\r", digest.uppercased() + "  Waco-1.6.0.zip\n"] {
+            let updates = try service([signedRelease("1.6.0", key: key, manifest: Data(line.utf8))])
+            try await assertAutomaticFailure(updates, next, key: key.publicKey.rawRepresentation, expected: .invalidChecksum)
+        }
+    }
+
+    func testAutomaticDownloadRejectsTamperedDataUnexpectedSizesAndForeignResponses() async throws {
+        let key = Curve25519.Signing.PrivateKey()
+        let updates = try service([signedRelease("1.6.0", key: key)])
+        let result = try await updates.check(currentVersion: "1.5.0")
+        let next = try XCTUnwrap(result)
+        let url = repository + "/releases/download/v1.6.0/Waco-1.6.0.zip"
+        for suffix in ["", ".sha256", ".sig"] {
+            let original = try XCTUnwrap(routes[url + suffix])
+            var changed = original.data
+            changed[0] ^= 1
+            let cases: [(UpdateStub.Reply, SoftwareUpdateError)] = [
+                (.init(data: changed), suffix.isEmpty ? .digestMismatch : .invalidSignature),
+                (.init(data: original.data + Data([0])), .sizeMismatch),
+                (.init(data: original.data, source: URL(string: "https://example.org/update")), .invalidResponse)
+            ]
+            for (reply, expected) in cases {
+                routes[url + suffix] = reply
+                try await assertAutomaticFailure(stubService(), next, key: key.publicKey.rawRepresentation, expected: expected)
+            }
+            routes[url + suffix] = original
+        }
+    }
+
+    func testAutomaticDownloadHonorsCancellation() async throws {
+        let key = Curve25519.Signing.PrivateKey()
+        let updates = try service([signedRelease("1.6.0", key: key)])
+        let result = try await updates.check(currentVersion: "1.5.0")
+        let next = try XCTUnwrap(result)
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await updates.downloadAutomaticUpdate(next, publicKey: key.publicKey.rawRepresentation)
+        }
+        do {
+            _ = try await task.value
+            XCTFail("A cancelled update must not be staged")
+        } catch is CancellationError {}
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [])
     }
 
     func testDiskImageWorksWithoutPKGAndIsPreferredWhenBothArePublished() async throws {

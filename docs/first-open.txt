@@ -1,0 +1,57 @@
+Waco をはじめる  /  English below
+
+Waco を Applications にドラッグし、Finder の「アプリケーション」から開きます。
+
+■ 初回に開けないとき
+Waco は Apple の公証を受けていません。警告を最後まで読んでください。
+「Mac に損害を与えます」「破損しています」などの警告やマルウェアの検出があれば、
+開かずに配布元に連絡してください。
+
+「開発元を検証できない」「マルウェアの有無を確認できない」と表示されたら、
+入手元が信頼でき、改ざんがないと確かめられた場合だけ、次に進んでください。
+1. 警告を閉じ、アップルメニュー → システム設定 → プライバシーとセキュリティへ。
+2. 下の「セキュリティ」で Waco の「このまま開く」を選びます。
+   「開く」が先に出る場合もあります。アプリ名を再確認し、画面に従って認証します。
+
+ボタンの表示は起動を試してから約 1 時間です。時間が経ったら Waco をもう一度
+開いて確認します。表示されなければ配布元か管理者に相談してください。
+
+■ 起動後、使う機能だけ設定する
+「システム設定」→「プライバシーとセキュリティ」で必要な項目を開きます。
+・スクショと録画 →「画面収録とシステムオーディオ録音」で Waco をオン。
+  音声のみの許可では撮影できません。
+・自動貼り付け →「アクセシビリティ」を開きます。Mac によっては
+  「デバイスの制御とデータへのアクセス」と表示されます。
+  Waco を信頼できる場合だけオンにします。オフでもコピー後に ⌘V で貼れます。
+一覧にないときは「＋」から「アプリケーション」の Waco を追加します。
+再起動を求められたときや反映されないときは、Waco を ⌘Q で終了して開き直します。
+
+
+Getting started with Waco
+
+Drag Waco to Applications, then open it from Applications in Finder.
+
+If macOS blocks the first launch
+Apple has not notarized Waco. If macOS detects malware or says the app
+is damaged or will harm your Mac, stop and contact the distributor.
+
+If macOS cannot verify the developer or check the app for malware,
+continue only if you trust the source and have verified that the download
+has not been tampered with.
+1. Dismiss the alert. Choose Apple menu → System Settings → Privacy & Security.
+2. Scroll to Security. Select Open Anyway for Waco only. You may see Open
+   first. Check the app name again and follow the authentication prompts.
+
+The button is available for about an hour after the launch attempt.
+If more time has passed, try opening Waco from Applications again.
+If the button is still missing, contact the distributor or your administrator.
+
+Optional features
+In System Settings → Privacy & Security, enable Waco for the features you use.
+• Screenshots and video → Screen & System Audio Recording.
+  Audio-only access cannot capture your screen.
+• Automatic pasting → Accessibility. On some Macs, this is called
+  Device Control and Data Access. Turn it on only if you trust Waco.
+  You can leave it off and press ⌘V in the destination app after copying.
+If Waco is missing, click + and choose Waco in Applications.
+If prompted or if changes have no effect, quit Waco with ⌘Q and reopen it.

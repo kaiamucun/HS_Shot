@@ -20,6 +20,19 @@ enum CaptureBackend: Equatable {
     case areaSelection, sharingWindow, systemCommand([String])
 }
 
+/// A suggested rectangle still needs confirmation. A fixed target must never
+/// fall back to a different display, a freshly selected area or a full screen.
+enum AreaTarget: Equatable {
+    case select(previous: CaptureRegion?)
+    case fixed(CaptureRegion)
+}
+
+@MainActor
+protocol ScreenshotCapturing {
+    func captureFile(_ mode: CaptureMode, delay: Double, target: AreaTarget,
+                     purpose: CapturePurpose) async throws -> CaptureService.CapturedFile?
+}
+
 enum CaptureError: LocalizedError {
     case invalidDelay
     case alreadyCapturing
@@ -33,7 +46,7 @@ enum CaptureError: LocalizedError {
         case .alreadyCapturing:
             return L("別の撮影が進行中です。選択を完了するか、Escキーでキャンセルしてください。")
         case .permissionDenied:
-            return L("画面収録の許可が必要です。システム設定 → プライバシーとセキュリティ → 画面収録（画面とシステムオーディオの収録）でWacoを許可し、アプリを再起動してください。")
+            return L("画面収録の許可が必要です。「画面収録とシステムオーディオ録音」でWacoをオンにします。音声のみの許可では撮影できません。一覧にない場合は「＋」で追加し、求められたらWacoを開き直してください。")
         case .failed(let detail):
             return L("スクリーンショットを保存できませんでした。%@", detail)
         }
@@ -43,7 +56,7 @@ enum CaptureError: LocalizedError {
 /// Capture owns the selectors used by shared screenshots so the OS cannot redirect them to the clipboard.
 /// The caller is responsible for hiding its own windows before starting capture.
 @MainActor
-final class CaptureService {
+final class CaptureService: ScreenshotCapturing {
     private var isCapturing = false
 
     struct CapturedFile {
@@ -55,16 +68,17 @@ final class CaptureService {
         try await captureFile(mode, delay: delay, purpose: purpose)?.url
     }
 
-    func captureFile(_ mode: CaptureMode, delay: Double = 0, region: CaptureRegion? = nil,
+    func captureFile(_ mode: CaptureMode, delay: Double = 0, target: AreaTarget = .select(previous: nil),
                      purpose: CapturePurpose = .standard) async throws -> CapturedFile? {
-        guard delay.isFinite, (0...3_600).contains(delay) else { throw CaptureError.invalidDelay }
         guard !isCapturing else { throw CaptureError.alreadyCapturing }
         guard !Task.isCancelled else { return nil }
         isCapturing = true
         defer { isCapturing = false }
 
         do {
-            if delay > 0 { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+            try await CaptureCountdown.wait(seconds: delay)
+            // Let the window server remove the workspace and any timer before freezing.
+            try await Task.sleep(for: .milliseconds(280))
         } catch is CancellationError {
             return nil
         }
@@ -80,13 +94,15 @@ final class CaptureService {
         do {
             switch mode.backend(for: purpose) {
             case .areaSelection:
-                let snapshots = try await AreaSelectionSession.freezeDisplays(only: region?.displayID)
-                guard !Task.isCancelled else { return nil }
                 let selection: SelectedArea
-                if let region, let snapshot = snapshots.first {
+                switch target {
+                case .fixed(let region):
+                    let snapshots = try await AreaSelectionSession.freezeDisplays(only: region.displayID)
+                    guard !Task.isCancelled, let snapshot = snapshots.first else { return nil }
                     selection = SelectedArea(image: try region.crop(from: snapshot), region: region)
-                } else {
-                    let selector = AreaSelectionSession(snapshots: snapshots)
+                case .select(let previous):
+                    let snapshots = try await AreaSelectionSession.freezeDisplays()
+                    let selector = AreaSelectionSession(snapshots: snapshots, previousRegion: previous)
                     guard let selected = await selector.select(), !Task.isCancelled else { return nil }
                     selection = selected
                 }

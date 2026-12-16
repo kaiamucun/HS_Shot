@@ -102,6 +102,36 @@ extension EditorTool {
 }
 
 extension EditorAnnotation {
+    // A box stores only the two opposite points used to draw it. Mixing their
+    // x and y coordinates exposes all four corners, even after a reverse drag.
+    fileprivate struct Handle {
+        let xIndex: Int
+        let yIndex: Int
+        let position: CGPoint
+    }
+    var hasCorners: Bool { [.rectangle, .ellipse, .highlight, .pixelate, .redact].contains(tool) }
+    fileprivate var handles: [Handle] {
+        guard points.count == 2 else { return [] }
+        func handle(_ x: Int, _ y: Int) -> Handle {
+            Handle(xIndex: x, yIndex: y, position: CGPoint(x: points[x].x, y: points[y].y))
+        }
+        if hasCorners { return [handle(0, 0), handle(1, 1), handle(0, 1), handle(1, 0)] }
+        if tool == .arrow || tool == .line { return [handle(0, 0), handle(1, 1)] }
+        return []
+    }
+    fileprivate func adjusting(_ handle: Handle, to point: CGPoint, in base: CGImage) -> EditorAnnotation {
+        guard points.count == 2, point.x.isFinite, point.y.isFinite else { return self }
+        let x = handle.xIndex, y = handle.yIndex
+        let target = CGPoint(x: min(CGFloat(base.width), max(0, point.x)), y: min(CGFloat(base.height), max(0, point.y)))
+        let dx = target.x - points[1 - x].x, dy = target.y - points[1 - y].y
+        // Never commit a collapsed mask or a zero-length line.
+        guard hasCorners ? min(abs(dx), abs(dy)) >= 1 : hypot(dx, dy) >= 1 else { return self }
+        var adjusted = self
+        adjusted.points[x].x = target.x
+        adjusted.points[y].y = target.y
+        return adjusted
+    }
+
     var selectionBounds: CGRect {
         guard let point = points.first else { return .zero }
         let fontSize = EditorPreferences.validFontSize(fontSize)
@@ -378,13 +408,28 @@ final class EditorDocument: ObservableObject {
         statusMessage = { L("テキストを修正しました。⌘Z で元に戻せます") }
     }
     func moveSelectedEndpoint(_ index: Int, to point: CGPoint) {
-        guard let selected = selectedAnnotation, [.arrow, .line].contains(selected.tool), selected.points.count == 2,
-              (0...1).contains(index), point.x.isFinite, point.y.isFinite else { return }
-        let point = CGPoint(x: max(0, min(CGFloat(base.width), point.x)), y: max(0, min(CGFloat(base.height), point.y)))
-        let other = selected.points[1 - index]
-        guard hypot(point.x - other.x, point.y - other.y) >= 1, point != selected.points[index] else { return }
-        updateSelected { $0.points[index] = point }
-        statusMessage = { L("端点を調整しました。⌘Z で元に戻せます") }
+        guard let selected = selectedAnnotation, [.arrow, .line].contains(selected.tool),
+              selected.handles.indices.contains(index) else { return }
+        commitResize(selected.adjusting(selected.handles[index], to: point, in: base))
+    }
+    fileprivate func commitResize(_ resized: EditorAnnotation) {
+        guard let selected = selectedAnnotation, selected.id == resized.id, selected.points != resized.points else { return }
+        updateSelected { $0.points = resized.points }
+        statusMessage = { [hasCorners = selected.hasCorners] in
+            hasCorners ? L("大きさを調整しました。⌘Z で元に戻せます") : L("端点を調整しました。⌘Z で元に戻せます")
+        }
+    }
+    fileprivate func nudgeSelected(by offset: CGPoint) {
+        guard let selected = selectedAnnotation else { return }
+        // Keep every control point on the canvas, including freehand strokes.
+        // An existing off-canvas point can still move back towards the image.
+        var dx = offset.x, dy = offset.y
+        let extent = selected.tool == .text ? selected.selectionBounds.size : .zero
+        for point in selected.points {
+            dx = min(max(dx, min(0, -point.x)), max(0, CGFloat(base.width) - point.x - extent.width))
+            dy = min(max(dy, min(0, -point.y)), max(0, CGFloat(base.height) - point.y - extent.height))
+        }
+        moveSelected(by: CGPoint(x: dx, y: dy))
     }
     func moveSelected(by offset: CGPoint) {
         guard let id = selectedAnnotationID, let index = state.annotations.firstIndex(where: { $0.id == id }),
@@ -495,7 +540,7 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
     private var textPoint: CGPoint?
     private var editingTextID: UUID?
     private var liveTextAnnotation: EditorAnnotation?
-    private var draggedEndpointIndex: Int?
+    private var draggedHandle: EditorAnnotation.Handle?
     private var dragOrigin: CGPoint?
     private var dragOffset = CGPoint.zero
     private var draggedAnnotation: EditorAnnotation?
@@ -580,24 +625,16 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
         context.saveGState()
         context.translateBy(x: rect.minX, y: rect.minY)
         context.scaleBy(x: scale, y: scale)
+        context.saveGState()
         context.clip(to: CGRect(x: 0, y: 0, width: document.base.width, height: document.base.height))
-        if let dragged = draggedPreviewAnnotation, movePreview != nil {
-            EditorRenderer.draw(dragged, in: context, base: document.base)
-        }
-        if let draft, draft.tool != .crop { EditorRenderer.draw(draft, in: context, base: document.base) }
-        if var selected = document.selectedAnnotation, document.tool == .select {
-            selected = draggedPreviewAnnotation ?? selected
-            context.setStrokeColor(NSColor(ShotTheme.accent).cgColor)
-            context.setLineWidth(1.5 / scale)
-            context.setLineDash(phase: 0, lengths: [5 / scale, 3 / scale])
-            context.stroke(selected.selectionBounds.insetBy(dx: -5 / scale, dy: -5 / scale))
-            context.setLineDash(phase: 0, lengths: [])
-            if [.arrow, .line].contains(selected.tool), selected.points.count == 2 {
-                for point in selected.points {
-                    let handle = CGRect(x: point.x - 5 / scale, y: point.y - 5 / scale, width: 10 / scale, height: 10 / scale)
-                    context.setFillColor(NSColor.white.cgColor)
-                    context.fillEllipse(in: handle)
-                    context.strokeEllipse(in: handle)
+        let moved = draggedPreviewAnnotation
+        if let floating = draft ?? (movePreview == nil ? nil : moved), floating.tool != .crop {
+            EditorRenderer.draw(floating, in: context, base: document.base)
+            // Pixelation samples the original. Keep committed masks above it
+            // during the gesture, just as in the flattened export.
+            if floating.tool != .redact {
+                for mask in document.state.annotations where mask.tool == .redact {
+                    EditorRenderer.draw(mask, in: context, base: document.base)
                 }
             }
         }
@@ -611,6 +648,23 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
             context.setLineWidth(2 / scale)
             context.setLineDash(phase: 0, lengths: [6 / scale, 4 / scale])
             context.stroke(crop)
+        }
+        context.restoreGState()
+        // Keep edge handles fully visible, including the half outside the image.
+        if document.tool == .select, let selected = moved ?? document.selectedAnnotation {
+            context.setStrokeColor(NSColor(ShotTheme.accent).cgColor)
+            context.setLineWidth(1.5 / scale)
+            context.setLineDash(phase: 0, lengths: [5 / scale, 3 / scale])
+            context.stroke(selected.hasCorners ? selected.rect : selected.selectionBounds.insetBy(dx: -5 / scale, dy: -5 / scale))
+            context.setLineDash(phase: 0, lengths: [])
+            context.setFillColor(NSColor.white.cgColor)
+            for handle in selected.handles {
+                let point = handle.position
+                let box = CGRect(x: point.x - 5 / scale, y: point.y - 5 / scale, width: 10 / scale, height: 10 / scale)
+                if selected.hasCorners { context.addRect(box) }
+                else { context.addEllipse(in: box) }
+                context.drawPath(using: .fillStroke)
+            }
         }
         context.restoreGState()
     }
@@ -637,8 +691,8 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
         let editsExistingText = event.clickCount >= 2 && document.annotation(at: raw, tolerance: 7 / scale)?.tool == .text
         commitText(cancel: editsExistingText && editingTextID == nil)
         window?.makeFirstResponder(self)
-        let endpoint = document.tool == .select ? selectedEndpoint(at: raw, tolerance: 9 / scale) : nil
-        guard endpoint != nil || CGRect(x: 0, y: 0, width: document.base.width, height: document.base.height).contains(raw) else {
+        let handle = document.tool == .select ? selectedHandle(at: raw, tolerance: 9 / scale) : nil
+        guard handle != nil || CGRect(x: 0, y: 0, width: document.base.width, height: document.base.height).contains(raw) else {
             document.select(nil)
             cancelMove()
             needsDisplay = true
@@ -646,7 +700,7 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
         }
         let point = imagePoint(event)
         let hit = document.annotation(at: point, tolerance: 7 / scale)
-        if event.clickCount >= 2, let hit, hit.tool == .text {
+        if handle == nil, event.clickCount >= 2, let hit, hit.tool == .text {
             cancelMove()
             document.select(hit.id)
             document.tool = .select
@@ -655,9 +709,9 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
             return
         }
         if document.tool == .select {
-            let selected = endpoint != nil ? document.selectedAnnotation : hit
+            let selected = handle != nil ? document.selectedAnnotation : hit
             document.select(selected?.id)
-            draggedEndpointIndex = endpoint
+            draggedHandle = handle
             draggedAnnotation = selected
             dragOrigin = selected == nil ? nil : point
             dragOffset = .zero
@@ -688,7 +742,7 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
             return
         }
         if let origin = dragOrigin, draggedAnnotation != nil {
-            let point = imagePoint(event)
+            let point = imagePoint(event, clamp: draggedHandle == nil)
             dragOffset = CGPoint(x: point.x - origin.x, y: point.y - origin.y)
             needsDisplay = true
             return
@@ -705,12 +759,12 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
             window?.invalidateCursorRects(for: self)
             return
         }
-        if draggedAnnotation != nil {
-            if let index = draggedEndpointIndex, let moved = draggedPreviewAnnotation {
-                document.moveSelectedEndpoint(index, to: moved.points[index])
-            } else { document.moveSelected(by: dragOffset) }
-            cancelMove()
-            needsDisplay = true
+        if let original = draggedAnnotation {
+            defer { cancelMove(); needsDisplay = true }
+            guard let current = document.selectedAnnotation, current.id == original.id,
+                  current.points == original.points, dragOffset != .zero else { return }
+            if draggedHandle != nil, let moved = draggedPreviewAnnotation { document.commitResize(moved) }
+            else { document.moveSelected(by: dragOffset) }
             return
         }
         guard let annotation = draft else { return }
@@ -800,35 +854,51 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
         }
         return false
     }
-    private func selectedEndpoint(at point: CGPoint, tolerance: CGFloat) -> Int? {
-        guard let annotation = document.selectedAnnotation, [.arrow, .line].contains(annotation.tool), annotation.points.count == 2 else { return nil }
-        let closest = annotation.points.indices.min {
-            hypot(annotation.points[$0].x - point.x, annotation.points[$0].y - point.y) < hypot(annotation.points[$1].x - point.x, annotation.points[$1].y - point.y)
+    private func selectedHandle(at point: CGPoint, tolerance: CGFloat) -> EditorAnnotation.Handle? {
+        func distance(_ handle: EditorAnnotation.Handle) -> CGFloat {
+            hypot(handle.position.x - point.x, handle.position.y - point.y)
         }
-        return closest.flatMap { hypot(annotation.points[$0].x - point.x, annotation.points[$0].y - point.y) <= tolerance ? $0 : nil }
+        guard let closest = document.selectedAnnotation?.handles.min(by: { distance($0) < distance($1) }),
+              distance(closest) <= tolerance else { return nil }
+        return closest
     }
     private var draggedPreviewAnnotation: EditorAnnotation? {
         guard var annotation = draggedAnnotation else { return nil }
-        if let index = draggedEndpointIndex {
-            annotation.points[index] = CGPoint(x: annotation.points[index].x + dragOffset.x, y: annotation.points[index].y + dragOffset.y)
+        if let handle = draggedHandle {
+            let target = CGPoint(x: handle.position.x + dragOffset.x, y: handle.position.y + dragOffset.y)
+            return annotation.adjusting(handle, to: target, in: document.base)
         } else {
             annotation.points = annotation.points.map { CGPoint(x: $0.x + dragOffset.x, y: $0.y + dragOffset.y) }
         }
         return annotation
     }
     static func selectionHelp(for annotation: EditorAnnotation) -> String {
+        if annotation.hasCorners { return L("四隅をドラッグしてサイズ変更。内側をドラッグして移動できます。") }
         if annotation.tool == .text { return L("ダブルクリックで文字を修正 / 右側で色・文字サイズ / ドラッグで移動") }
         if [.arrow, .line].contains(annotation.tool) { return L("両端の丸をドラッグで調整 / 右側で色・太さ / Delete で削除") }
         return L("ドラッグで移動 / 右側でスタイル変更 / Delete で削除 / Esc で選択解除")
     }
     private func cancelMove() {
-        draggedEndpointIndex = nil
+        draggedHandle = nil
         dragOrigin = nil
         draggedAnnotation = nil
         dragOffset = .zero
         movePreview = nil
     }
     override func keyDown(with event: NSEvent) {
+        if (123...126).contains(event.keyCode), event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+           document.tool == .select, document.selectedAnnotation != nil, textEditor == nil,
+           draggedAnnotation == nil, handLocation == nil, !spaceHeld {
+            let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
+            switch event.keyCode {
+            case 123: document.nudgeSelected(by: CGPoint(x: -step, y: 0))
+            case 124: document.nudgeSelected(by: CGPoint(x: step, y: 0))
+            case 125: document.nudgeSelected(by: CGPoint(x: 0, y: -step))
+            default: document.nudgeSelected(by: CGPoint(x: 0, y: step))
+            }
+            needsDisplay = true
+            return
+        }
         if event.keyCode == 49 && zoom != .fit && event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
             spaceHeld = true
             window?.invalidateCursorRects(for: self)

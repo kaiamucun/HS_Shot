@@ -8,14 +8,17 @@ version="$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.pl
 [[ -x "$app/Contents/Resources/install.sh" ]] && cmp scripts/install.sh "$app/Contents/Resources/install.sh" ||
     { print -ru2 -- "Rebuild with ./scripts/build-app.sh first."; exit 1; }
 case "${1:-}" in
-  "")
+  ""|--release)
     ./scripts/build-zip.sh
     ./scripts/build-dmg.sh
     ./scripts/build-pkg.sh
     ./scripts/build-legacy-updates.sh
+    if [[ "${1:-}" == --release ]]; then
+        swift scripts/sign-update.swift "dist/Waco-$version.zip"
+    fi
     ;;
   --page-only) ;;
-  *) print -ru2 -- "Usage: $0 [--page-only]"; exit 1 ;;
+  *) print -ru2 -- "Usage: $0 [--release|--page-only]"; exit 1 ;;
 esac
 
 base="Waco-$version"

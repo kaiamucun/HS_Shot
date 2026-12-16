@@ -19,8 +19,7 @@ struct WorkspaceView: View {
                 if let step = tutorial.step {
                     ZStack {
                         ShotTheme.text.opacity(0.32).ignoresSafeArea()
-                        TutorialView(step: step, session: tutorial, screenPermission: model.screenPermission,
-                                     requestPermission: model.requestPermission,
+                        TutorialView(step: step, session: tutorial, privacy: model.privacy,
                                      openPasteSettings: { model.openPastePanel(.settings) })
                     }
                 }
@@ -70,9 +69,15 @@ struct WorkspaceView: View {
             return true
         }
         .overlay { if dropTarget { RoundedRectangle(cornerRadius: 12).stroke(ShotTheme.accent, lineWidth: 3).padding(4).allowsHitTesting(false) } }
-        .alert(L("操作を完了できませんでした"), isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
-            Button(L("閉じる"), role: .cancel) { model.errorMessage = nil }
-            Button(L("画面収録の設定")) { model.openScreenSettings(); model.errorMessage = nil }
+        .alert(L("操作を完了できませんでした"), isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.issue = nil } })) {
+            Button(L("閉じる"), role: .cancel) { model.issue = nil }
+            if model.issue?.needsScreenAccess == true {
+                Button(L("画面収録の設定")) {
+                    model.issue = nil
+                    model.showPrivacyGuide()
+                    model.privacy.open(.screenRecording, requestIfNeeded: false)
+                }
+            }
         } message: { Text(model.errorMessage ?? "") }
     }
 
@@ -264,6 +269,16 @@ struct SettingsView: View {
     let replayTutorial: () -> Void
     @Bindable private var language = AppLanguage.shared
     var body: some View {
+        ScrollViewReader { proxy in
+            settings.onChange(of: model.settingsDestination, initial: true) { _, destination in
+                guard let destination else { return }
+                proxy.scrollTo(destination, anchor: .top)
+                model.settingsDestination = nil
+            }
+        }
+    }
+
+    private var settings: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 25) {
                 settingsGroup(L("表示言語"), icon: "globe") {
@@ -275,29 +290,29 @@ struct SettingsView: View {
                     .labelsHidden().pickerStyle(.segmented).controlSize(.regular)
                     .fixedSize()
                 }
+                settingsGroup(L("プライバシーとセキュリティ"), icon: "lock.shield") {
+                    HStack(alignment: .top, spacing: 20) {
+                        PrivacyControls(access: model.privacy)
+                        PrivacySteps().padding(15).frame(width: 266)
+                            .background(ShotTheme.background, in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    DisclosureGroup(L("オンにしても「未許可」のままのとき")) {
+                        Text(L("作業を保存し、⌘Q でWacoを終了して開き直します。更新後も変わらなければ、該当する一覧で古いWacoだけを「−」で外し、「＋」で今のWacoを追加し直してください。"))
+                            .lineSpacing(3).foregroundStyle(ShotTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+                    }
+                }.id(SettingsDestination.privacy)
                 settingsGroup(L("ソフトウェアアップデート"), icon: "arrow.triangle.2.circlepath") {
                     UpdateSettings(updates: model.updates, version: version) {
                         model.didCopy()
                         model.notify(L("コマンドをコピーしました"))
                     }
-                }
+                }.id(SettingsDestination.updates)
                 settingsGroup(L("チュートリアル"), icon: "book") {
                     HStack {
                         Text(L("%@と一緒に、コピー履歴・定型文・スクショの撮影と編集を練習できます。", ShotMascot.name))
                         Spacer()
                         Button(L("チュートリアルを開く"), action: replayTutorial)
-                    }
-                }
-                settingsGroup(L("画面収録のアクセス"), icon: "lock.shield") {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 7) {
-                            Text(model.screenPermission ? L("画面の撮影が許可されています") : L("撮影にはmacOSの許可が必要です")).font(.system(size: 13, weight: .medium))
-                            Text(L("システム設定 → プライバシーとセキュリティ → 画面収録\nWacoを許可した後、アプリを再起動してください。"))
-                                .font(.system(size: 11)).lineSpacing(4).foregroundStyle(ShotTheme.muted)
-                        }
-                        Spacer()
-                        Button(model.screenPermission ? L("設定を開く") : L("アクセスを許可")) { model.requestPermission() }
-                            .tint(ShotTheme.accent)
                     }
                 }
                 settingsGroup(L("撮影と録画"), icon: "viewfinder") {
@@ -378,7 +393,13 @@ private struct InstallUpdateButton: View {
         Button(action: updates.installAvailableUpdate) {
             HStack(spacing: 6) {
                 if updates.isDownloading { ProgressView().controlSize(.small) }
-                Text(updates.isDownloading ? L("ダウンロード中…") : (updates.usesDiskImage ? L("DMGをダウンロード…") : L("アップデート…")))
+                if updates.isReadyToInstall {
+                    Text(L("終了して更新"))
+                } else if updates.isDownloading || updates.isStaging {
+                    Text(L("ダウンロード中…"))
+                } else {
+                    Text(updates.usesDiskImage ? L("DMGをダウンロード…") : L("アップデート…"))
+                }
             }
         }
         .buttonStyle(.borderedProminent)
@@ -413,6 +434,14 @@ private struct UpdateSettings: View {
             }
             Divider()
             Toggle(L("起動時と6時間ごとにアップデートを確認"), isOn: $updates.autoCheck)
+            VStack(alignment: .leading, spacing: 5) {
+                Toggle(L("正式版を自動でインストール"), isOn: $updates.autoInstall)
+                    .disabled(!updates.canAutoInstall || updates.isDownloading)
+                Text(updates.canAutoInstall
+                     ? L("自動確認もオンになります。署名を確認した更新をWacoの終了時（⌘Q）に適用します。ウインドウを閉じるだけでは更新されません。")
+                     : L("自動更新には、書き込み可能な「アプリケーション」フォルダにWaco.appをインストールしてください。"))
+                    .font(.caption).foregroundStyle(ShotTheme.muted).fixedSize(horizontal: false, vertical: true)
+            }
             Toggle(L("新しいバージョンをmacOSの通知で知らせる"),
                    isOn: Binding(get: { updates.notificationsEnabled }, set: updates.setNotificationsEnabled))
             if let command = InstallCommand(bundle: Bundle.main.bundleURL, updateVersion: updates.commandVersion) {

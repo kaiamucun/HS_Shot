@@ -231,6 +231,47 @@ verify_bundle "$base" "$installed"
 reject "malformed release version" "$destination" --version '1.2.invalid'
 verify_bundle "$base" "$installed"
 
+# The app must exit before the installer tries to acquire its lock. Keep
+# both the lock and the old executable open until the simulated app exits.
+readonly automatic="$fixture/Automatic Applications"
+readonly auto_app="$automatic/Waco.app"
+copy_bundle "$bundled" "$auto_app"
+readonly auto_id="$(/usr/bin/stat -f '%d:%i' "$auto_app")"
+/bin/mkdir "$automatic/.hs-shot-install.lock"
+(
+    /bin/sleep 1
+    /bin/rmdir "$automatic/.hs-shot-install.lock"
+) 3<"$auto_app/Contents/MacOS/HSShot" &
+launcher=$!
+run_local /bin/zsh -f "$auto_app/Contents/Resources/install.sh" --zip "$archive" --destination "$automatic" \
+    --after-exit "$launcher" "$digest" "$original_version" "$auto_id"
+wait "$launcher"
+verify_bundle "$update" "$auto_app"
+verify_cleanup "$automatic"
+[[ -s "$archive" && -s "$check" ]] || fail "Handoff inputs were deleted"
+readonly updated_id="$(/usr/bin/stat -f '%d:%i' "$auto_app")"
+reject "automatic reinstall" "$automatic" --zip "$archive" --after-exit "$launcher" "$digest" "$new_version" "$updated_id"
+[[ "$(/usr/bin/stat -f '%d:%i' "$auto_app")" == "$updated_id" ]] || fail "Same version was replaced"
+
+readonly installed_id="$(/usr/bin/stat -f '%d:%i' "$installed")"
+handoff=(--after-exit "$launcher" "$digest" "$original_version" "$installed_id")
+reject "automatic app copy" "$destination" --app "$update" "${handoff[@]}"
+reject "automatic legacy ZIP" "$destination" --zip "$legacy_zip" "${handoff[@]}"
+reject "automatic fresh install" "$rollback" --zip "$archive" "${handoff[@]}"
+reject "invalid process ID" "$destination" --zip "$archive" --after-exit 0 "$digest" "$original_version" "$installed_id"
+reject "stale identity" "$destination" --zip "$archive" --after-exit "$launcher" "$digest" "$original_version" "$auto_id"
+reject "stale version" "$destination" --zip "$archive" --after-exit "$launcher" "$digest" 0.0.0 "$installed_id"
+reject "wrong handoff SHA-256 with valid sidecar" "$destination" --zip "$archive" \
+    --after-exit "$launcher" "$(printf '%064d' 0)" "$original_version" "$installed_id"
+/usr/bin/grep -q "自動更新で確認した ZIP" "$fixture/rejection.log" || fail "Did not compare the staged digest"
+reject "app reopened" "$destination" --zip "$archive" "${handoff[@]}" 3<"$installed/Contents/MacOS/HSShot"
+/usr/bin/grep -q "起動中" "$fixture/rejection.log" || fail "Did not check for a relaunch"
+reject "launcher still alive" "$destination" --zip "$archive" --after-exit "$$" "$digest" "$original_version" "$installed_id"
+/usr/bin/grep -q "終了を確認できない" "$fixture/rejection.log" || fail "Did not reach the exit timeout"
+[[ "$(/usr/bin/stat -f '%d:%i' "$installed")" == "$installed_id" ]] || fail "Rejected handoff replaced the app"
+verify_bundle "$base" "$installed"
+print -r -- "Automatic updates after exit passed"
+
 install_local "$destination" --zip "$archive"
 verify_bundle "$update" "$installed"
 verify_cleanup "$destination"

@@ -105,6 +105,11 @@
     li::marker { font-weight: 700; color: var(--blue); }
     .signature { margin: 8px 0 22px; }
     .signature span { display: inline-block; }
+    .help-links { display: flex; gap: 8px 20px; flex-wrap: wrap; font-size: 15px; font-weight: 650; }
+    .help { border-bottom: 1px solid var(--line); }
+    .help h2, #verify { scroll-margin-top: 24px; }
+    .help ol, .help ul { margin: 12px 0; padding-left: 1.55em; }
+    .help .warning { border-left: 3px solid #c55625; padding-left: 12px; margin: 12px 0; color: var(--ink); }
     .intro { text-wrap: balance; }
     details { border-top: 1px solid var(--line); }
     summary { padding-block: 13px; font-weight: 650; cursor: pointer; color: var(--blue); }
@@ -129,6 +134,7 @@
       .hero { grid-template-columns: minmax(0, 1fr); text-align: center; padding-block: 32px 46px; gap: 26px; }
       h1 { font-size: clamp(26px, 8.8vw, 44px); margin: 12px 0 16px; }
       .files { align-items: center; margin: 22px 0 7px; gap: 10px; }
+      .help-links { justify-content: center; }
       .download { font-size: 16px; padding-inline: 16px; gap: 8px; }
       .requirements { font-size: 13px; }
       figure { max-width: 312px; margin-inline: auto; }
@@ -169,6 +175,10 @@
         </div>
         <p class="requirements">macOS 14以降（Apple Silicon / Intel）</p>
         <p class="signature">ローカル署名です。<span>Appleの公証は受けていません。</span></p>
+        <div class="help-links">
+          <a href="#first-open">Wacoを開けないとき</a>
+          <a href="#permissions">撮影・自動貼り付けの許可</a>
+        </div>
       </div>
       <figure>
         <div class="selection">
@@ -211,7 +221,7 @@
           <ol>
             <li>Wacoや旧版のHS Shotが起動中なら、録画を止めて <kbd>⌘Q</kbd> で終了します。</li>
             <li>このページと同じフォルダの「@@BASE@@.dmg」を開き、Wacoを「Applications」へドラッグします。旧版のHS Shotから更新する場合は、下のコマンドでも同じ場所に更新できます。</li>
-            <li>DMGを取り出し、「アプリケーション」からWacoを開きます。</li>
+            <li>DMGを取り出し、「アプリケーション」からWacoを開きます。警告が出たら<a href="#first-open">初回起動の手順</a>を確認してください。</li>
           </ol>
           <p class="signature">初めて使う方には、わんころが操作をご案内します。「ヘルプ」→「チュートリアルを開く」から、いつでも見直せます。</p>
           <details>
@@ -223,14 +233,44 @@
             <summary>ZIP版を入手する</summary>
             <p><a href="@@BASE@@.zip" download>@@BASE@@.zip</a>　<a href="@@BASE@@.zip.sha256" download target="_blank" rel="noopener" aria-label="ZIPのSHA-256 照合ファイル">SHA-256 照合ファイル</a></p>
           </details>
-          <details>
+          <details id="verify">
             <summary>ダウンロードしたファイルを照合する</summary>
-            <p>DMGと対応するSHA-256照合ファイルを同じフォルダに保存します。ターミナルでそのフォルダを開き、次のコマンドを実行してください。</p>
+            <p>DMGと、信頼できる配布元から入手した同じ版のSHA-256照合ファイルを同じフォルダに保存します。ターミナルでそのフォルダを開き、次のコマンドを実行してください。</p>
             <code>shasum -a 256 -c @@BASE@@.dmg.sha256</code>
             <p>ZIP版の場合はこちらを使います。</p>
             <code>shasum -a 256 -c @@BASE@@.zip.sha256</code>
+            <p>対象のファイル名に続いて「OK」と出れば、照合ファイルの値と一致しています。一致しない場合や入手元に不安がある場合は、開かずに配布元に確認してください。</p>
           </details>
         </div>
+      </div>
+    </section>
+    <section class="section wrap help" aria-labelledby="first-open">
+      <h2 id="first-open">Wacoを<br>開けないとき</h2>
+      <div>
+        <p>WacoはAppleの公証を受けていません。警告を最後まで読み、内容を確認してください。</p>
+        <p class="warning"><strong>「Macに損害を与えます」「破損しています」などと表示された場合や、マルウェアを検出した場合</strong>は、開かずに配布元に連絡してください。</p>
+        <p>「開発元を検証できない」「マルウェアが含まれていないことをAppleが確認できない」という場合は、信頼できる配布元から入手し、<a href="#verify">ファイルの照合</a>などで改ざんがないと確かめられたときだけ、次に進んでください。</p>
+        <ol>
+          <li>警告を閉じ、画面左上のアップルメニューから「システム設定」→「プライバシーとセキュリティ」を選びます。</li>
+          <li>下の「セキュリティ」までスクロールし、<strong>Wacoの「このまま開く」</strong>を選びます。macOSのバージョンによっては、先に「開く」が表示されます。</li>
+          <li>もう一度アプリ名がWacoであることを確認し、画面に従って認証して開きます。この許可はWacoだけに適用されます。</li>
+        </ol>
+        <details>
+          <summary>「このまま開く」が見つからないとき</summary>
+          <p>ボタンは起動を試してから約1時間表示されます。時間が経った場合は、Finderの「アプリケーション」からWacoをもう一度開き、警告の内容を確かめてから設定に戻ります。</p>
+          <p>ボタンが出ない、または押せない場合は配布元かMacの管理者に相談してください。Mac全体のセキュリティ設定は変更しないでください。</p>
+        </details>
+      </div>
+    </section>
+    <section class="section wrap help" aria-labelledby="permissions">
+      <h2 id="permissions">使う機能だけ<br>許可する</h2>
+      <div>
+        <p>起動後に「システム設定」→「プライバシーとセキュリティ」を開きます。ガイドの練習にはどちらの許可も不要です。</p>
+        <ul>
+          <li><strong>スクショや録画を使う場合</strong>は「画面収録とシステムオーディオ録音」を開き、画面収録の一覧でWacoをオンにします。音声のみの許可では撮影できません。</li>
+          <li><strong>ほかのアプリに自動で貼り付ける場合</strong>は「アクセシビリティ」を開きます。Macによっては「デバイスの制御とデータへのアクセス」と表示されます。Wacoを信頼できる場合だけオンにしてください。オフでもコピー後に貼り付け先で <kbd>⌘V</kbd> を押せます。</li>
+        </ul>
+        <p>一覧にWacoがないときは、下の「＋」から「アプリケーション」のWacoを追加します。再起動を求められた場合や設定が反映されない場合は、Wacoを <kbd>⌘Q</kbd> で終了し、開き直してください。</p>
       </div>
     </section>
     <section class="section wrap" id="start" aria-labelledby="start-heading">
@@ -238,7 +278,7 @@
       <dl>
         <dt>前にコピーした文章を貼り付ける</dt>
         <dd>「コピー履歴」で「自動収集」をオンにした後のコピーが残ります。履歴の「設定」で <kbd>⌘⇧V</kbd> を割り当てると、別のアプリからも履歴を呼び出せます。どちらも初期設定はオフです。</dd>
-        <dd><kbd>↑↓</kbd> で選び、<kbd>Return</kbd> で貼り付けます。自動貼り付けにはアクセシビリティの許可が必要です。許可しない場合は「コピー」を押し、貼り付け先で <kbd>⌘V</kbd> を使います。</dd>
+        <dd><kbd>↑↓</kbd> で選び、<kbd>Return</kbd> で貼り付けます。<a href="#permissions">自動貼り付けを許可</a>しない場合は「コピー」を押し、貼り付け先で <kbd>⌘V</kbd> を使います。</dd>
         <dt>よく使う文面を定型文にする</dt>
         <dd>「スニペット」に文章や画像を登録できます。宛名や日付を差し込めば、使うたびに書き直す手間が省けます。</dd>
         <dt>ダウンロードしたファイルを探す</dt>

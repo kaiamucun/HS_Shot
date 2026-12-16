@@ -1,22 +1,47 @@
 import AppKit
 import Combine
 
+/// Kept only for this run of Waco. Each floating preview follows its own
+/// capture area even if another display or a newer selection becomes active.
+struct AreaRetake: Equatable {
+    let itemID: UUID
+    let region: CaptureRegion
+    let forSharing: Bool
+
+    var dimensions: String { "\(Int(region.pixelRect.width)) × \(Int(region.pixelRect.height)) px" }
+    var title: String { forSharing ? L("前回の範囲を共有用に撮影") : L("前回の範囲を撮影") }
+
+    func suggestion(for purpose: CapturePurpose) -> CaptureRegion? {
+        switch purpose {
+        case .standard: return forSharing ? nil : region
+        case .sharing: return region
+        case .textRecognition: return nil
+        }
+    }
+}
+
 /// A visible preview follows edits made from any image it has represented.
 /// The panel owns this state, so closing the panel also ends the relationship.
 @MainActor final class QuickAccessPreviewState: ObservableObject {
     let sessionID = UUID()
     let originalItem: CaptureItem
+    let retake: AreaRetake?
     @Published private(set) var item: CaptureItem
     private(set) var document: EditorDocument?
     private(set) var sourceTitle: String
     var isEditing = false
     private var representedIDs: Set<UUID>
 
-    init(item: CaptureItem) {
+    init(item: CaptureItem, retake: AreaRetake? = nil) {
         originalItem = item
+        self.retake = retake
         self.item = item
         sourceTitle = item.title
         representedIDs = [item.id]
+    }
+
+    var retakeTitle: String {
+        item.editableProjectVersion == nil ? L("同じ範囲をもう一度撮影") : L("編集を引き継いで再撮影")
     }
 
     func represents(_ id: UUID) -> Bool { representedIDs.contains(id) }

@@ -31,11 +31,14 @@ struct CaptureRegion: Equatable {
     let pixelSize: CGSize
     let pixelRect: CGRect
 
+    func matches(_ snapshot: AreaSelectionSession.DisplaySnapshot) -> Bool {
+        snapshot.displayID == displayID && snapshot.frame.size == pointSize &&
+            snapshot.pixelSize == pixelSize && pixelRect.size.width > 0 && pixelRect.size.height > 0 &&
+            CGRect(origin: .zero, size: pixelSize).contains(pixelRect) && pixelRect.integral == pixelRect
+    }
+
     func crop(from snapshot: AreaSelectionSession.DisplaySnapshot) throws -> CGImage {
-        guard snapshot.displayID == displayID, snapshot.frame.size == pointSize,
-              snapshot.pixelSize == pixelSize,
-              CGRect(origin: .zero, size: pixelSize).contains(pixelRect),
-              let image = snapshot.image.cropping(to: pixelRect) else {
+        guard matches(snapshot), let image = snapshot.image.cropping(to: pixelRect) else {
             throw CaptureError.failed(L("撮影を開始したディスプレイの大きさが変わりました。元の表示設定に戻してからもう一度撮影してください。"))
         }
         return image
@@ -58,29 +61,40 @@ final class AreaSelectionSession {
         var pixelSize: CGSize { CGSize(width: image.width, height: image.height) }
 
         func selection(from start: CGPoint, to end: CGPoint) -> SelectedArea? {
-            guard let rect = AreaSelectionGeometry.pixelRect(from: start, to: end, pointSize: frame.size, pixelSize: pixelSize),
-                  let crop = image.cropping(to: rect) else { return nil }
+            guard let rect = AreaSelectionGeometry.pixelRect(from: start, to: end, pointSize: frame.size, pixelSize: pixelSize) else { return nil }
+            return selection(pixelRect: rect)
+        }
+
+        func selection(pixelRect rect: CGRect) -> SelectedArea? {
             let region = CaptureRegion(displayID: displayID, pointSize: frame.size, pixelSize: pixelSize, pixelRect: rect)
+            guard let crop = try? region.crop(from: self) else { return nil }
             return SelectedArea(image: crop, region: region)
         }
     }
 
     private let snapshots: [DisplaySnapshot]
+    private let previousRegion: CaptureRegion?
     private var panels: [AreaSelectionPanel] = []
+    private var views: [AreaSelectionView] { panels.compactMap { $0.contentView as? AreaSelectionView } }
     private var continuation: CheckedContinuation<SelectedArea?, Never>?
     private var keyMonitor: Any?
 
-    init(snapshots: [DisplaySnapshot]) { self.snapshots = snapshots }
+    init(snapshots: [DisplaySnapshot], previousRegion: CaptureRegion? = nil) {
+        self.snapshots = snapshots
+        self.previousRegion = previousRegion
+    }
 
     static func freezeDisplays(only target: CGDirectDisplayID? = nil) async throws -> [DisplaySnapshot] {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        // An OCR result or another app window can reopen during a timed shot.
+        let ownWindows = content.windows.filter { $0.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier }
         var snapshots: [DisplaySnapshot] = []
         for screen in NSScreen.screens {
             try Task.checkCancellation()
             guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
                   target == nil || target == number.uint32Value,
                   let display = content.displays.first(where: { $0.displayID == number.uint32Value }) else { continue }
-            let filter = SCContentFilter(display: display, excludingWindows: [])
+            let filter = SCContentFilter(display: display, excludingWindows: ownWindows)
             let configuration = SCStreamConfiguration()
             configuration.width = Int((screen.frame.width * screen.backingScaleFactor).rounded())
             configuration.height = Int((screen.frame.height * screen.backingScaleFactor).rounded())
@@ -95,13 +109,12 @@ final class AreaSelectionSession {
     }
 
     func select() async -> SelectedArea? {
-        guard !Task.isCancelled else { return nil }
+        guard !snapshots.isEmpty, !Task.isCancelled else { return nil }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 self.continuation = continuation
-                keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                    if event.keyCode == 53 { self?.finish(nil); return nil }
-                    return event
+                keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
+                    self?.handleKey(event) == true ? nil : event
                 }
                 for snapshot in snapshots {
                     let panel = AreaSelectionPanel(contentRect: snapshot.frame, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -113,7 +126,12 @@ final class AreaSelectionSession {
                     panel.isOpaque = true
                     panel.backgroundColor = .white
                     panel.hasShadow = false
-                    panel.contentView = AreaSelectionView(snapshot: snapshot) { [weak self] image in self?.finish(image) }
+                    panel.acceptsMouseMovedEvents = true
+                    let view = AreaSelectionView(snapshot: snapshot, previousRegion: previousRegion) { [weak self] image in
+                        self?.finish(image)
+                    }
+                    view.onDragStart = { [weak self] in self?.views.forEach { $0.clearPreviousSelection() } }
+                    panel.contentView = view
                     panels.append(panel)
                 }
                 NSApp.activate(ignoringOtherApps: true)
@@ -121,10 +139,36 @@ final class AreaSelectionSession {
                 let activePanel = panels.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? panels.first
                 activePanel?.makeKey()
                 activePanel?.makeFirstResponder(activePanel?.contentView)
+                views.forEach { $0.updatePointer(screenPoint: NSEvent.mouseLocation) }
             }
         } onCancel: { [weak self] in
             Task { @MainActor in self?.finish(nil) }
         }
+    }
+
+    private func handleKey(_ event: NSEvent) -> Bool {
+        if event.type == .flagsChanged {
+            views.forEach { $0.updateModifiers(event.modifierFlags) }
+            return false
+        }
+        if event.keyCode == 53 { finish(nil); return true }
+        guard event.modifierFlags.intersection([.control, .option, .command]).isEmpty else { return false }
+        switch event.keyCode {
+        case 36, 76, 123...126: // Return, keypad Enter or arrows
+            let point = NSEvent.mouseLocation
+            guard !views.contains(where: { $0.isDragging }),
+                  let panel = panels.first(where: { $0.isVisible && $0.frame.contains(point) }),
+                  let view = panel.contentView as? AreaSelectionView else { return true }
+            if event.keyCode == 36 || event.keyCode == 76 {
+                view.acceptPreviousSelection(at: point, repeating: event.isARepeat)
+            } else {
+                view.movePreviousSelection(key: event.keyCode, shift: event.modifierFlags.contains(.shift))
+            }
+        case 37: // L on JIS and US keyboards
+            if !event.isARepeat { views.forEach { $0.toggleLoupe() } }
+        default: return false
+        }
+        return true
     }
 
     private func finish(_ image: SelectedArea?) {
@@ -140,89 +184,4 @@ final class AreaSelectionSession {
 private final class AreaSelectionPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
-}
-
-@MainActor
-private final class AreaSelectionView: NSView {
-    private let snapshot: AreaSelectionSession.DisplaySnapshot
-    private let backgroundImage: NSImage
-    private let completion: (SelectedArea?) -> Void
-    private var start: CGPoint?
-    private var end: CGPoint?
-    private let blue = NSColor(calibratedRed: 46 / 255, green: 110 / 255, blue: 221 / 255, alpha: 1)
-
-    override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    init(snapshot: AreaSelectionSession.DisplaySnapshot, completion: @escaping (SelectedArea?) -> Void) {
-        self.snapshot = snapshot
-        self.backgroundImage = NSImage(cgImage: snapshot.image, size: snapshot.frame.size)
-        self.completion = completion
-        super.init(frame: CGRect(origin: .zero, size: snapshot.frame.size))
-        setAccessibilityElement(true)
-        setAccessibilityRole(.group)
-        setAccessibilityLabel(L("範囲を選択。ドラッグして撮影、Escでキャンセル"))
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
-
-    override func draw(_ dirtyRect: NSRect) {
-        backgroundImage.draw(in: bounds, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
-        let dim = NSBezierPath(rect: bounds)
-        var selection: CGRect?
-        if let start, let end {
-            let rect = CGRect(x: min(start.x, end.x), y: min(start.y, end.y), width: abs(end.x - start.x), height: abs(end.y - start.y)).intersection(bounds)
-            if !rect.isNull, rect.width > 0, rect.height > 0 {
-                selection = rect
-                dim.appendRect(rect)
-                dim.windingRule = .evenOdd
-            }
-        }
-        NSColor(calibratedWhite: 0, alpha: 0.16).setFill()
-        dim.fill()
-        if let selection {
-            blue.setStroke()
-            let border = NSBezierPath(rect: selection.insetBy(dx: 0.5, dy: 0.5))
-            border.lineWidth = 1
-            border.stroke()
-            if let start, let end, let pixels = AreaSelectionGeometry.pixelRect(from: start, to: end, pointSize: bounds.size, pixelSize: CGSize(width: snapshot.image.width, height: snapshot.image.height)) {
-                drawPill("\(Int(pixels.width)) × \(Int(pixels.height)) px", centerX: selection.midX, top: min(bounds.height - 44, selection.maxY + 10))
-            }
-        } else {
-            drawPill(L("ドラッグして範囲を選択   ·   Escでキャンセル"), centerX: bounds.midX, top: 34)
-        }
-    }
-
-    private func drawPill(_ text: String, centerX: CGFloat, top: CGFloat) {
-        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor(calibratedRed: 38 / 255, green: 51 / 255, blue: 73 / 255, alpha: 1)]
-        let size = (text as NSString).size(withAttributes: attributes)
-        let width = size.width + 30
-        let rect = CGRect(x: max(8, min(bounds.width - width - 8, centerX - width / 2)), y: top, width: width, height: 36)
-        NSColor.white.setFill()
-        NSBezierPath(roundedRect: rect, xRadius: 12, yRadius: 12).fill()
-        (text as NSString).draw(at: CGPoint(x: rect.minX + 15, y: rect.minY + (36 - size.height) / 2), withAttributes: attributes)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        window?.makeKey()
-        window?.makeFirstResponder(self)
-        start = convert(event.locationInWindow, from: nil)
-        end = start
-        needsDisplay = true
-    }
-    override func mouseDragged(with event: NSEvent) {
-        guard start != nil else { return }
-        end = convert(event.locationInWindow, from: nil)
-        needsDisplay = true
-    }
-    override func mouseUp(with event: NSEvent) {
-        guard let start else { return }
-        let end = convert(event.locationInWindow, from: nil)
-        completion(snapshot.selection(from: start, to: end))
-    }
-    override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 { completion(nil) } else { super.keyDown(with: event) }
-    }
 }

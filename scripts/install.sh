@@ -29,6 +29,7 @@ mode=''
 input=''
 destination=/Applications
 destination_set=0
+after_pid=''
 while (( $# )); do
     case "$1" in
         --help|-h) usage; exit 0 ;;
@@ -56,6 +57,17 @@ while (( $# )); do
             destination_set=1
             shift
             ;;
+        --after-exit)
+            # Private handoff from Waco. Never fall back to a manual installation.
+            (( $# >= 5 )) && [[ -z "$after_pid" && "$2" =~ '^[1-9][0-9]{0,8}$' && "$2" != 1 &&
+                "$3" =~ '^[0-9a-f]{64}$' && "$5" =~ '^[0-9]+:[0-9]+$' ]] ||
+                fail "自動更新の引き継ぎ情報が不正です。"
+            after_pid="$2"
+            expected_digest="$3"
+            expected_version="$4"
+            expected_id="$5"
+            shift 4
+            ;;
         *) fail "不明な引数です。--help を確認してください。" ;;
     esac
     shift
@@ -81,6 +93,20 @@ valid_version() {
     [[ "$1" =~ '^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}$' ]]
 }
 
+if [[ -n "$after_pid" ]]; then
+    [[ "$mode" == --zip && "$destination_set" == 1 && "${input:t}" == Waco-*.zip ]] &&
+        valid_version "$expected_version" || fail "自動更新には Waco の ZIP、保存先、現在のバージョンが必要です。"
+    # The launcher can already have exited. Never hold the install lock
+    # while waiting for it, and let the normal lsof checks catch a relaunch.
+    for attempt in {1..100}; do
+        kill -0 "$after_pid" 2>/dev/null || break
+        /bin/sleep 0.1
+    done
+    if kill -0 "$after_pid" 2>/dev/null; then
+        fail "Waco の終了を確認できないため、自動更新を中止しました。"
+    fi
+fi
+
 verify_app() {
     local app="$1" plist="$1/Contents/Info.plist" executable="$1/Contents/MacOS/HSShot"
     local unexpected version
@@ -105,7 +131,7 @@ destination="$(checked_path "$destination")"
 # exist, only the legacy app's own update command targets the old name.
 target="$destination/Waco.app"
 legacy="$destination/HS Shot.app"
-if [[ ( -e "$legacy" || -L "$legacy" ) &&
+if [[ -z "$after_pid" && ( -e "$legacy" || -L "$legacy" ) &&
       ( ( ! -e "$target" && ! -L "$target" ) || "${0:A:h:h:h}" == "$legacy" ) ]]; then
     target="$legacy"
 fi
@@ -136,7 +162,9 @@ else
     valid_version "$requested" || fail "バージョンを X.Y.Z 形式で指定してください。"
 fi
 
-/bin/mkdir -p "$destination" || fail "インストール先を作成できません。"
+if [[ -z "$after_pid" ]]; then
+    /bin/mkdir -p "$destination" || fail "インストール先を作成できません。"
+fi
 [[ -d "$destination" && -w "$destination" && ! -L "$destination" ]] ||
     fail "書き込めるフォルダを --destination で指定してください。"
 
@@ -206,9 +234,16 @@ check_not_running() {
 if [[ -e "$target" || -L "$target" ]]; then
     old_id="$(identity "$target")"
     existing="$(verify_app "$target")"
+    if [[ -n "$after_pid" ]]; then
+        [[ "$old_id" == "$expected_id" && "$existing" == "$expected_version" ]] ||
+            fail "更新待ちの間に Waco が変更されました。"
+        [[ "$requested" != "$existing" ]] || fail "同じバージョンには自動更新できません。"
+    fi
     autoload -Uz is-at-least
     is-at-least "$existing" "$requested" || fail "ダウングレードできません。現在 $existing / 指定 $requested"
     check_not_running
+elif [[ -n "$after_pid" ]]; then
+    fail "自動更新の対象となる Waco.app がありません。"
 fi
 
 download() {
@@ -238,6 +273,8 @@ else
     digest="${digest%% *}"
     [[ "$checksum" == "$digest  $filename" || "$checksum" == "$digest  $original_zip" ]] ||
         fail "SHA-256 またはファイル名が一致しません。"
+    [[ -z "$after_pid" || "$digest" == "$expected_digest" ]] ||
+        fail "自動更新で確認した ZIP の SHA-256 が一致しません。"
 
     # Reject unsafe paths and special entries before asking ditto to extract.
     /usr/bin/zipinfo -1 "$archive" | /usr/bin/awk -F/ -v app="$archive_app" '
@@ -254,6 +291,8 @@ fi
 [[ "$(verify_app "$staged")" == "$requested" ]] || fail "指定バージョンとアプリが一致しません。"
 if [[ -n "$old_id" ]]; then
     [[ "$(identity "$target")" == "$old_id" && ! -L "$target" ]] || fail "インストール先が変更されています。"
+    [[ -z "$after_pid" || "$(verify_app "$target")" == "$expected_version" ]] ||
+        fail "インストール中に Waco が変更されました。"
     check_not_running
 fi
 new_id="$(identity "$staged")"

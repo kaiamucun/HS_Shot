@@ -6,6 +6,9 @@ setopt POSIX_TRAPS
 fail() { print -ru2 -- "$*"; exit 1; }
 (( $# <= 2 )) || fail "Usage: $0 [source.app [output.dmg]]"
 PROJECT_DIR="${0:A:h:h}"
+GUIDE_SOURCE="$PROJECT_DIR/docs/first-open.txt"
+GUIDE_NAME="はじめに - Getting Started.txt"
+[[ -f "$GUIDE_SOURCE" && -s "$GUIDE_SOURCE" ]] || fail "Missing setup guide: $GUIDE_SOURCE"
 APP_DIR="${1:-$PROJECT_DIR/dist/Waco.app}"
 APP_DIR="${APP_DIR:A}"
 [[ "$APP_DIR" == *.app && -f "$APP_DIR/Contents/Info.plist" ]] ||
@@ -81,6 +84,7 @@ ARCHIVE="$WORK_DIR/out/$DMG_NAME"
 mkdir "$ROOT" "$WORK_DIR/out"
 ditto --norsrc --noextattr --noqtn --noacl "$APP_DIR" "$ROOT/Waco.app"
 ln -s /Applications "$ROOT/Applications"
+cp -X "$GUIDE_SOURCE" "$ROOT/$GUIDE_NAME"
 cp -X "$ROOT/Waco.app/Contents/Resources/AppIcon.icns" "$ROOT/.VolumeIcon.icns"
 
 # Encode the folder directly. makehybrid can inject FinderInfo into sealed
@@ -98,6 +102,7 @@ volume_field() { plutil -extract "$1" raw -o - "$WORK_DIR/volume.plist"; }
    "$(volume_field WritableVolume)" == false ]] || fail "Expected a read-only Waco volume"
 [[ -L "$MOUNT_POINT/Applications" && "$(readlink "$MOUNT_POINT/Applications")" == /Applications ]] ||
     fail "Invalid Applications link"
+cmp "$GUIDE_SOURCE" "$MOUNT_POINT/$GUIDE_NAME" || fail "Missing or modified setup guide"
 cmp "$ROOT/.VolumeIcon.icns" "$MOUNT_POINT/.VolumeIcon.icns"
 verify_app "$MOUNT_POINT/Waco.app"
 diff -qr "$APP_DIR" "$MOUNT_POINT/Waco.app"

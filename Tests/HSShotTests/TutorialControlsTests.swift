@@ -43,14 +43,22 @@ final class TutorialControlsTests: XCTestCase {
         XCTAssertNotNil(session.captureSelection)
         try press("\u{1b}", 53)
         XCTAssertNil(session.step)
+
+        // Permissions are optional. Return advances without a prompt or opening Settings.
+        session.replay()
+        session.go(to: .permission)
+        try press("\r", 36)
+        XCTAssertEqual(session.step, .shortcuts)
     }
 
     private struct Guide: View {
         @ObservedObject var session: TutorialSession
         var body: some View {
             if let step = session.step {
-                TutorialView(step: step, session: session, screenPermission: false,
-                    requestPermission: { XCTFail("Unexpected permission prompt") },
+                TutorialView(step: step, session: session,
+                    privacy: PrivacyAccess(check: { _ in false },
+                        requestScreen: { XCTFail("Unexpected permission prompt"); return false },
+                        openURL: { _ in XCTFail("Unexpected launch"); return false }),
                     openPasteSettings: { XCTFail("Unexpected settings panel") })
             }
         }

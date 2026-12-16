@@ -33,7 +33,7 @@ final class TutorialViewTests: XCTestCase {
         window.isReleasedWhenClosed = false
         defer { window.close() }
         let states = TutorialStep.allCases.map { ($0, $0.rawValue) } + [
-            (.permission, "granted"), (.clipboard, "pasted"), (.snippet, "filled"),
+            (.permission, "granted"), (.permission, "paste-only"), (.permission, "screen-only"), (.clipboard, "pasted"), (.snippet, "filled"),
             (.capture, "selected"), (.editing, "arrow"), (.editing, "redact"), (.editing, "text"),
             (.clipboard, "opened"), (.clipboard, "cycling"), (.clipboard, "released"),
             (.capture, "armed"), (.capture, "conflict")
@@ -59,8 +59,11 @@ final class TutorialViewTests: XCTestCase {
             if name == "filled" { session.recipient = .tanaka }
             if name == "selected" { session.captureSelection = TutorialRegion.example }
             session.editTool = TutorialEditTool(rawValue: name)
-            let view = TutorialView(step: step, session: session, screenPermission: name == "granted",
-                                    requestPermission: { XCTFail("Rendering must not request permission") },
+            let privacy = PrivacyAccess(check: { pane in
+                name == "granted" || (pane == .accessibility ? name == "paste-only" : name == "screen-only")
+            }, requestScreen: { XCTFail("Rendering must not request permission"); return false },
+               openURL: { _ in XCTFail("Rendering must not open macOS settings"); return false })
+            let view = TutorialView(step: step, session: session, privacy: privacy,
                                     openPasteSettings: { XCTFail("Rendering must not open settings") })
             let host = NSHostingView(rootView: view)
             host.sizingOptions = []

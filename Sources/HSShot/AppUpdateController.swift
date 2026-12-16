@@ -4,7 +4,7 @@ import UserNotifications
 
 @MainActor
 final class AppUpdateController: ObservableObject {
-    static let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.5.5"
+    static let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.5.6"
     private static let interval: TimeInterval = 6 * 60 * 60
 
     @Published private(set) var availableVersion: String?
@@ -17,15 +17,32 @@ final class AppUpdateController: ObservableObject {
         didSet {
             guard autoCheck != oldValue else { return }
             defaults.set(autoCheck, forKey: "updates.autoCheck")
+            if !autoCheck { autoInstall = false }
             guard started else { return }
             if autoCheck { check(automatically: true) }
-            else if checkingAutomatically {
-                checkTask?.cancel()
-                isChecking = false
-                checkingAutomatically = false
+            else if checkingAutomatically { cancelCheck() }
+        }
+    }
+    @Published var autoInstall: Bool {
+        didSet {
+            guard autoInstall != oldValue else { return }
+            defaults.set(autoInstall, forKey: "updates.autoInstall")
+            cancelCheck()
+            if !autoInstall {
+                discardStagedUpdate()
+            } else if !autoCheck {
+                autoCheck = true
+            } else if started {
+                check(automatically: true)
             }
         }
     }
+    @Published private(set) var isStaging = false
+    @Published private(set) var isReadyToInstall = false
+    private var staged: StagedUpdate? { didSet { isReadyToInstall = staged != nil } }
+    var canAutoInstall: Bool { stageUpdate != nil }
+    private let findStableUpdate: (String) async throws -> SoftwareUpdateRelease?
+    private let stageUpdate: ((SoftwareUpdateRelease) async throws -> StagedUpdate)?
 
     var prepareToInstall: () throws -> Void = {}
     var openInstaller: (URL) async throws -> Void = { _ in throw UpdateInstallError.installerUnavailable }
@@ -39,7 +56,9 @@ final class AppUpdateController: ObservableObject {
     var usesDiskImage: Bool { release?.isDiskImage == true }
     var commandVersion: String? { release?.hasCommandArchive == true ? release?.version : nil }
     var installNotice: String {
-        usesDiskImage
+        if isReadyToInstall { return L("更新の準備ができました。Wacoを終了すると自動で更新し、次回起動時から新しい版を使えます。") }
+        if isStaging { return L("自動更新用のファイルをダウンロードして署名を確認しています。") }
+        return usesDiskImage
             ? L("ダウンロード後に下書きを保存し、DMGを開いてWacoを終了します。アプリをApplicationsにドラッグしてください。")
             : L("ダウンロード後は編集中の下書きを保存し、インストーラを開いてWacoを終了します。")
     }
@@ -54,6 +73,7 @@ final class AppUpdateController: ObservableObject {
 
     convenience init() {
         let service = SoftwareUpdateService()
+        let target = AutomaticUpdateTarget()
         self.init(version: Self.currentVersion, defaults: .standard, findUpdate: { try await service.check(currentVersion: $0) },
                   download: { try await service.download($0) }, notify: { version in
             guard Bundle.main.bundleURL.pathExtension == "app" else { return }
@@ -64,19 +84,26 @@ final class AppUpdateController: ObservableObject {
         }, requestPermission: {
             guard Bundle.main.bundleURL.pathExtension == "app" else { return false }
             return try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
-        })
+        }, findStableUpdate: { try await service.check(currentVersion: $0, stableOnly: true) },
+           stageUpdate: target.map { target in { try await target.stage($0, using: service) } })
     }
 
     init(version: String, defaults: UserDefaults, findUpdate: @escaping (String) async throws -> SoftwareUpdateRelease?,
          download: @escaping (SoftwareUpdateRelease) async throws -> URL, notify: @escaping (String) async throws -> Void,
-         requestPermission: @escaping () async throws -> Bool) {
+         requestPermission: @escaping () async throws -> Bool,
+         findStableUpdate: ((String) async throws -> SoftwareUpdateRelease?)? = nil,
+         stageUpdate: ((SoftwareUpdateRelease) async throws -> StagedUpdate)? = nil) {
         self.version = version
         self.defaults = defaults
         self.findUpdate = findUpdate
+        self.findStableUpdate = findStableUpdate ?? findUpdate
+        self.stageUpdate = stageUpdate
         self.download = download
         self.notify = notify
         self.requestPermission = requestPermission
-        autoCheck = defaults.object(forKey: "updates.autoCheck") as? Bool ?? true
+        let checksEnabled = defaults.object(forKey: "updates.autoCheck") as? Bool ?? true
+        autoCheck = checksEnabled
+        autoInstall = stageUpdate != nil && checksEnabled && defaults.bool(forKey: "updates.autoInstall")
         notificationsEnabled = defaults.bool(forKey: "updates.systemNotifications")
     }
 
@@ -97,7 +124,7 @@ final class AppUpdateController: ObservableObject {
             .sink { [weak self] _ in Task { @MainActor in self?.checkIfDue() } }
     }
 
-    deinit { scheduledCheck?.invalidate(); checkTask?.cancel() }
+    deinit { scheduledCheck?.invalidate(); checkTask?.cancel(); staged?.discard() }
 
     func checkIfDue(now: Date = Date()) {
         guard autoCheck, lastAttempt.map({ now.timeIntervalSince($0) >= Self.interval || now < $0 }) ?? true else { return }
@@ -106,19 +133,61 @@ final class AppUpdateController: ObservableObject {
 
     func checkManually() { check(automatically: false) }
 
+    private func cancelCheck() {
+        checkTask?.cancel()
+        isChecking = false
+        isStaging = false
+        checkingAutomatically = false
+    }
+
+    private func discardStagedUpdate() {
+        staged?.discard()
+        staged = nil
+    }
+
+    func installOnTermination() {
+        cancelCheck()
+        guard autoInstall, let staged, let release else { return }
+        self.staged = nil
+        // A later launch still seeing this release as newer means the swap failed.
+        defaults.set(release.version, forKey: "updates.lastInstallAttempt")
+        do { try staged.install() }
+        catch { staged.discard() }
+    }
+
     private func check(automatically: Bool) {
         guard !isChecking && !isDownloading else { return }
         isChecking = true
         checkingAutomatically = automatically
         lastAttempt = Date()
-        checkTask = Task { [weak self, findUpdate, version] in
+        let search = autoInstall ? findStableUpdate : findUpdate
+        checkTask = Task { [weak self, version] in
             do {
-                let result = try await findUpdate(version)
+                let result = try await search(version)
                 guard let self, !Task.isCancelled else { return }
+                if result != release { discardStagedUpdate() }
                 release = result
                 availableVersion = result?.version
                 statusText = result == nil ? { L("Waco v%@ は最新版です。", version) } : nil
                 notifyIfNeeded()
+                if autoInstall, let result, staged == nil, let stageUpdate {
+                    if !result.supportsAutomaticUpdate {
+                        statusText = { L("このバージョンは手動で更新してください。") }
+                    } else if automatically && defaults.string(forKey: "updates.lastInstallAttempt") == result.version {
+                        statusText = { L("前回の自動更新が完了しませんでした。再確認するか、手動で更新してください。") }
+                    } else {
+                        isStaging = true
+                        do {
+                            let update = try await stageUpdate(result)
+                            guard !Task.isCancelled, autoInstall else { update.discard(); return }
+                            staged = update
+                        } catch {
+                            guard !Task.isCancelled else { return }
+                            statusText = { L("自動更新を準備できませんでした。%@ 手動でも更新できます。", error.localizedDescription) }
+                        }
+                        isStaging = false
+                    }
+                }
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 statusText = { L("アップデートを確認できませんでした。%@", error.localizedDescription) }
@@ -168,6 +237,10 @@ final class AppUpdateController: ObservableObject {
         guard let release, !isChecking, !isDownloading else { return }
         do { try prepareToInstall() }
         catch { statusText = { error.localizedDescription }; return }
+        if isReadyToInstall {
+            NSApp.terminate(nil)
+            return
+        }
         isDownloading = true
         statusText = nil
         Task {

@@ -8,6 +8,7 @@ import UserNotifications
     private(set) var model: AppModel!
     private var mainWindow: NSWindow!
     private lazy var statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private var historyMenuItem: NSMenuItem?
     private var menuSubscriptions = Set<AnyCancellable>()
     private var quickPanels: [(panel: NSPanel, preview: QuickAccessPreviewState)] = []
     private var pins: [NSWindow] = []
@@ -35,11 +36,11 @@ import UserNotifications
         model.showWorkspace = { [weak self] in self?.showMainWindow() }
         model.hideWorkspace = { [weak self] in self?.hideForCapture() }
         model.restoreAfterCapture = { [weak self] includeWorkspace in self?.restoreAfterCapture(includeWorkspace: includeWorkspace) }
-        model.showQuickPanel = { [weak self] in self?.showQuickAccess($0) }
+        model.showQuickPanel = { [weak self] in self?.showQuickAccess($0, retake: $1) }
         model.previewForEditing = { [weak self] item in
             guard let self else { return QuickAccessPreviewState(item: item) }
             if let preview = self.quickPanels.first(where: { $0.preview.canResume(item) })?.preview { return preview }
-            return self.showQuickAccess(item)
+            return self.showQuickAccess(item, retake: self.model.retake(for: item))
         }
         model.refreshQuickPanels = { [weak self] in self?.refreshQuickPanels() }
         model.closeQuickPanelsForItem = { [weak self] id in
@@ -70,12 +71,13 @@ import UserNotifications
             guard let self else { return }
             self.restoreAfterCapture(includeWorkspace: true)
             self.activityPanel?.close(); self.activityPanel = nil
-            self.model.errorMessage = message; self.showMainWindow()
+            self.model.issue = WorkspaceIssue(message: message); self.showMainWindow()
         }.store(in: &subscriptions)
 
         let pastePanel = PastePanelController(model: model, store: ClipboardStore(),
             snippets: SnippetStore(), shortcuts: tutorial.shortcuts)
         self.pastePanel = pastePanel
+        model.showPrivacyGuide = { [weak self] in self?.showPrivacyGuide() }
         model.openPastePanel = { [weak pastePanel] tab in pastePanel?.show(tab) }
         model.showRecognizedText = { [weak pastePanel] text in
             pastePanel?.show(.editor)
@@ -100,9 +102,14 @@ import UserNotifications
         // collections, cloud synchronization or keyboard observation.
         let isFixture = ProcessInfo.processInfo.environment["HSSHOT_LIBRARY_PATH"] != nil ||
             ProcessInfo.processInfo.environment["HSSHOT_IMPORT_FIXTURE"] != nil
-        if !isFixture { pastePanel.start() }
+        if !isFixture {
+            pastePanel.start()
+            model.privacy.accessibilityChanged = { [weak pastePanel] allowed in
+                pastePanel?.shortcuts.accessibilityChanged(allowed)
+            }
+        }
         tutorial.start(isFixture: isFixture, hasLibrary: model.library.hasCatalog,
-                       screenPermission: model.screenPermission)
+                       screenPermission: model.privacy.granted.contains(.screenRecording))
         mainWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 800),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         mainWindow.title = "Waco"
@@ -135,7 +142,7 @@ import UserNotifications
             guard let self else { throw UpdateInstallError.installerUnavailable }
             try await self.launchUpdateInstaller(package)
         }
-        model.updates.start()
+        if !isFixture { model.updates.start() }
 
         // A deterministic fixture is opt-in and always uses an isolated library.
         if let fixture = ProcessInfo.processInfo.environment["HSSHOT_IMPORT_FIXTURE"] {
@@ -145,7 +152,7 @@ import UserNotifications
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        model?.screenPermission = CGPreflightScreenCaptureAccess()
+        model?.privacy.refresh()
     }
 
     func applicationDidResignActive(_ notification: Notification) {
@@ -184,6 +191,7 @@ import UserNotifications
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationWillTerminate(_ notification: Notification) {
+        model?.updates.installOnTermination()
         observeTutorialKeys(false)
         pastePanel?.stop()
         hotKeys.forEach { UnregisterEventHotKey($0) }
@@ -250,7 +258,12 @@ import UserNotifications
         let file = NSMenuItem(); menu.addItem(file); file.submenu = NSMenu(title: L("ファイル"))
         file.submenu?.addItem(withTitle: L("画像・動画を読み込む…"), action: #selector(importFile), keyEquivalent: "o")
         file.submenu?.addItem(withTitle: L("ライブラリを表示"), action: #selector(openLibrary), keyEquivalent: "1")
-        if let submenu = file.submenu { addPasteItems(to: submenu) }
+        if let submenu = file.submenu {
+            submenu.addItem(.separator())
+            historyMenuItem = submenu.addItem(withTitle: L("コピー履歴"), action: #selector(openQuickHistory), keyEquivalent: "")
+            historyMenuItem?.target = self
+            addPasteItems(to: submenu)
+        }
         let edit = NSMenuItem(); menu.addItem(edit); edit.submenu = NSMenu(title: L("編集"))
         edit.submenu?.addItem(withTitle: L("取り消す"), action: Selector(("undo:")), keyEquivalent: "z")
         let redo = edit.submenu?.addItem(withTitle: L("やり直す"), action: Selector(("redo:")), keyEquivalent: "z"); redo?.keyEquivalentModifierMask = [.command, .shift]
@@ -268,6 +281,7 @@ import UserNotifications
         let helpMenu = NSMenu(title: L("ヘルプ"))
         help.submenu = helpMenu
         helpMenu.addItem(withTitle: L("チュートリアルを開く"), action: #selector(showTutorial), keyEquivalent: "").target = self
+        helpMenu.addItem(withTitle: L("プライバシーとセキュリティ"), action: #selector(showPrivacyGuide), keyEquivalent: "").target = self
         NSApp.helpMenu = helpMenu
         NSApp.mainMenu = menu
     }
@@ -276,9 +290,28 @@ import UserNotifications
         menuSubscriptions.removeAll()
         let menu = NSMenu()
         menu.addItem(withTitle: "Waco", action: #selector(openLibrary), keyEquivalent: "")
+        let history = menu.addItem(withTitle: L("コピー履歴"), action: #selector(openQuickHistory), keyEquivalent: "")
+        history.target = self
+        tutorial.shortcuts.$choices.combineLatest(tutorial.shortcuts.$conflicts)
+            .sink { [weak self] choices, conflicts in
+                let key = choices[.history, default: 0]
+                let binding = key > 0 && !conflicts.contains(.history) ? PasteAction.history.bindings[key] : nil
+                history.title = L("コピー履歴") + (binding.map { "  " + $0.name } ?? "")
+                // Key events delivered directly to Waco can bypass the global
+                // Carbon handler. The menu only opens history, never commits it.
+                self?.historyMenuItem?.keyEquivalent = binding == nil ? "" : "v"
+                self?.historyMenuItem?.keyEquivalentModifierMask = binding?.eventModifiers ?? []
+            }.store(in: &menuSubscriptions)
         menu.addItem(.separator())
         for (title, action) in [(L("範囲を選択  ⌘⇧2"), #selector(captureArea)), (L("ウィンドウ  ⌘⇧7"), #selector(captureWindow)), (L("画面全体  ⌘⇧6"), #selector(captureScreen)), (L("テキストを認識  ⌘⇧8"), #selector(captureText)), (L("スクロール結合…"), #selector(scrollCapture)), (L("録画を開始・停止  ⌘⇧9"), #selector(toggleRecording))] {
             let item = menu.addItem(withTitle: title, action: action, keyEquivalent: ""); item.target = self
+            if action == #selector(captureArea) {
+                let repeatItem = menu.addItem(withTitle: L("前回の範囲を撮影"), action: #selector(recaptureArea), keyEquivalent: "")
+                repeatItem.target = self
+                model.$lastArea.sink { area in
+                    repeatItem.title = area.map { "\($0.title)  \($0.dimensions)" } ?? L("前回の範囲を撮影")
+                }.store(in: &menuSubscriptions)
+            }
         }
         menu.addItem(.separator())
         let share = menu.addItem(withTitle: L("共有用に撮影"), action: nil, keyEquivalent: "")
@@ -289,6 +322,7 @@ import UserNotifications
             item.target = self
         }
         share.submenu = shareMenu
+        menu.addItem(.separator())
         addPasteItems(to: menu)
         menu.addItem(.separator())
         menu.addItem(withTitle: L("ライブラリを表示"), action: #selector(openLibrary), keyEquivalent: "")
@@ -317,20 +351,26 @@ import UserNotifications
     }
 
     private func addPasteItems(to menu: NSMenu) {
-        menu.addItem(.separator())
-        for (title, action) in [(L("コピー履歴"), #selector(openHistory)), (L("スニペット"), #selector(openSnippets)),
+        for (title, action) in [(L("スニペット"), #selector(openSnippets)),
                                 (L("編集を再開"), #selector(resumeEdit)), (L("スポイト"), #selector(sampleColor))] {
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
         }
     }
 
-    @objc private func openHistory() { pastePanel?.show(.history) }
+    @objc private func openQuickHistory() {
+        if let event = NSApp.currentEvent, event.type == .keyDown {
+            guard !event.isARepeat, !tutorialHasFocus, pastePanel?.historyVisible != true,
+                  (event.window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return }
+        }
+        pastePanel?.showQuickHistory()
+    }
     @objc private func openSnippets() { pastePanel?.show(.snippets) }
     @objc private func resumeEdit() { pastePanel?.resume() }
     @objc private func sampleColor() { pastePanel?.pickColor() }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
+        case #selector(recaptureArea): return model.canCapture && model.lastArea != nil
         case #selector(checkForUpdates): return !model.updates.isChecking && !model.updates.isDownloading
         case #selector(installUpdateFromMenu):
             return model.updates.availableVersion != nil && !model.updates.isChecking && !model.updates.isDownloading
@@ -339,12 +379,12 @@ import UserNotifications
     }
 
     @objc private func checkForUpdates() {
-        settings()
+        showUpdateSettings()
         model.updates.checkManually()
     }
 
     @objc private func installUpdateFromMenu() {
-        settings()
+        showUpdateSettings()
         model.updates.installAvailableUpdate()
     }
 
@@ -473,13 +513,13 @@ import UserNotifications
     }
 
     @discardableResult
-    private func showQuickAccess(_ item: CaptureItem) -> QuickAccessPreviewState {
+    private func showQuickAccess(_ item: CaptureItem, retake: AreaRetake? = nil) -> QuickAccessPreviewState {
         // Reserve the position of an editing preview until it returns or is evicted.
         if quickPanels.count >= QuickAccessGeometry.capacity { quickPanels.removeFirst().panel.close() }
         let size = QuickAccessGeometry.panelSize(for: CGSize(width: item.width, height: item.height))
         let panel = makePanel(width: size.width, height: size.height)
         panel.isMovableByWindowBackground = true
-        let preview = QuickAccessPreviewState(item: item)
+        let preview = QuickAccessPreviewState(item: item, retake: retake)
         panel.contentView = NSHostingView(rootView: QuickAccessView(model: model, preview: preview, size: size) { [weak self, weak panel] in
             guard let panel else { return }; panel.close(); self?.quickPanels.removeAll { $0.panel === panel }
         })
@@ -531,6 +571,7 @@ import UserNotifications
     }
 
     @objc private func captureArea() { model.capture(.area) }
+    @objc private func recaptureArea() { model.recaptureLastArea() }
     @objc private func captureWindow() { model.capture(.window) }
     @objc private func captureScreen() { model.capture(.fullScreen) }
     @objc private func captureText() { model.capture(.area, purpose: .textRecognition) }
@@ -543,6 +584,20 @@ import UserNotifications
     @objc private func openLibrary() { showMainWindow() }
     @objc private func importFile() { model.importFiles() }
     @objc private func settings() { tutorial.dismiss(); model.section = .settings; showMainWindow() }
+    private func showUpdateSettings() {
+        model.settingsDestination = .updates
+        settings()
+    }
+    @objc private func showPrivacyGuide() {
+        pastePanel?.hide()
+        if tutorial.step != nil { tutorial.go(to: .permission) }
+        else {
+            model.settingsDestination = .privacy
+            model.section = .settings
+        }
+        model.privacy.refresh()
+        showMainWindow()
+    }
     @objc private func showTutorial() {
         guard !model.isBusy else { return }
         showMainWindow()
@@ -595,6 +650,19 @@ private struct QuickAccessView: View {
             .overlay(alignment: .bottomLeading) {
                 if hovering { cornerButton(L("編集"), "pencil.tip", action: edit).padding(6) }
             }
+            .overlay(alignment: .bottomTrailing) {
+                if hovering, let retake = preview.retake {
+                    Button { model.recapture(preview) } label: {
+                        Label(preview.retakeTitle, systemImage: "camera.rotate")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(ShotTheme.onAccent)
+                            .padding(.horizontal, 9).frame(height: 24)
+                            .background(ShotTheme.accent, in: Capsule())
+                    }.buttonStyle(.plain).disabled(!model.canCapture)
+                        .help(L("%@ の範囲を撮影し、新しい画像として保存します", retake.dimensions))
+                        .padding(6)
+                }
+            }
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.9), lineWidth: 1))
             .onHover { hovering = $0 }
@@ -603,6 +671,12 @@ private struct QuickAccessView: View {
                 Button(L("コピー"), systemImage: "doc.on.doc") { model.copy(item) }
                 Button(L("保存"), systemImage: "square.and.arrow.down", action: save)
                 Button(L("ピン留め"), systemImage: "pin") { model.pin(item) }
+                if let retake = preview.retake {
+                    Divider()
+                    Button("\(preview.retakeTitle)  \(retake.dimensions)", systemImage: "camera.rotate") {
+                        model.recapture(preview)
+                    }.disabled(!model.canCapture)
+                }
                 Divider()
                 Button(L("プレビューを閉じる"), systemImage: "xmark", action: close)
             }
@@ -663,7 +737,12 @@ private struct ScrollPanelView: View {
             if let error = model.scrollingError {
                 HStack(alignment: .top, spacing: 8) {
                     ScrollView {
-                        Text(error).font(.system(size: 11)).foregroundStyle(.red.opacity(0.9))
+                        if error.needsScreenAccess {
+                            Button(L("画面収録の設定")) {
+                                if !model.privacy.open(.screenRecording, requestIfNeeded: false) { model.showPrivacyGuide() }
+                            }
+                        }
+                        Text(error.message).font(.system(size: 11)).foregroundStyle(.red.opacity(0.9))
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     }.frame(maxHeight: 94)
                     Button { model.scrollingError = nil } label: { Image(systemName: "xmark.circle.fill") }
@@ -701,8 +780,7 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
         Task { @MainActor in
             if response.notification.request.identifier == "hs-shot-update" {
-                model.section = .settings
-                showMainWindow()
+                showUpdateSettings()
             }
             completionHandler()
         }

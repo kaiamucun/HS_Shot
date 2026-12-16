@@ -4,10 +4,12 @@ import SwiftUI
 struct PastePanelView: View {
     @ObservedObject var controller: PastePanelController
     @ObservedObject private var store: ClipboardStore
+    @ObservedObject private var shortcuts: PasteShortcuts
 
     @MainActor init(controller: PastePanelController) {
         self.controller = controller
         self.store = controller.store
+        self.shortcuts = controller.shortcuts
     }
 
     private var tabs: some View {
@@ -65,7 +67,9 @@ struct PastePanelView: View {
                     MediaToolsView(imageData: controller.media?.imageData, colorText: controller.media?.text ?? "",
                                    onCopy: { controller.send([$0], paste: false) }, onEditImage: controller.editImage)
                         .id(controller.media?.id)
-                case .settings: PasteSettings(store: store, shortcuts: controller.shortcuts)
+                case .settings:
+                    PasteSettings(store: store, shortcuts: shortcuts, privacy: controller.model.privacy,
+                                  showPrivacyGuide: controller.model.showPrivacyGuide)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
@@ -85,7 +89,7 @@ struct PastePanelView: View {
                     Text(store.temporary ? L("一時履歴を終了すると、今回の履歴は消えます。") : L("コピー履歴はこのMacに保存します。"))
                 }
                 Spacer()
-                if let target = controller.targetName, AXIsProcessTrusted() {
+                if let target = controller.targetName, controller.canPasteDirectly {
                     Label(target, systemImage: "arrow.up.forward.app")
                 } else {
                     Label(L("コピー後に ⌘V"), systemImage: "doc.on.clipboard")
@@ -163,7 +167,7 @@ private struct PasteHistory: View {
                                     historyRow(row, active: row.id == current.id, ids: ids, index: i).id(row.id)
                                 }
                             }.padding(8)
-                        }.onChange(of: current.id) { _, id in proxy.scrollTo(id) }
+                        }.onChange(of: current.id, initial: true) { _, id in proxy.scrollTo(id) }
                         .onChange(of: controller.expanded) { _, _ in proxy.scrollTo(current.id, anchor: .center) }
                     }.frame(width: controller.expanded ? max(304, geometry.size.width * 0.46) : 304)
                         .background(ShotTheme.sidebar)

@@ -37,7 +37,13 @@ struct ManualCopyOrigin {
     }
     @Published private var cycle: Cycle?
     var pastingOnRelease: Bool { cycle?.selected != nil }
-    @Published var query = ""
+    var holdingHistoryKey: Bool { cycle != nil }
+    @Published var query = "" {
+        didSet { if isQuickHistory && query != oldValue { resetQuickSelection() } }
+    }
+    @Published var quickPinnedOnly = false {
+        didSet { if isQuickHistory && quickPinnedOnly != oldValue { resetQuickSelection() } }
+    }
     @Published var kind: ClipKind?
     @Published var lengthFilter = PasteLengthFilter()
     @Published var includeCaptures = false
@@ -67,6 +73,13 @@ struct ManualCopyOrigin {
     private var activationObserver: NSObjectProtocol?
     private var keyMonitor: Any?
     private var panel: NSPanel?
+    private var detailSize = NSSize(width: 850, height: 526)
+    var isQuickHistory: Bool { panel is QuickHistoryPanel }
+    private var automaticRecipient: ApplicationRecipient? {
+        let recipient = target.map { ApplicationRecipient(app: $0) }
+        return shortcuts.canAutoPaste(to: recipient) ? recipient : nil
+    }
+    var canPasteDirectly: Bool { automaticRecipient != nil }
     private var textWasLast = false
     private var recognition: Task<Void, Never>?
     private var scheduledPaste: Task<Void, Never>?
@@ -223,17 +236,25 @@ struct ManualCopyOrigin {
         sendEntries([current], paste: true)
     }
 
-    func windowDidResignKey(_ notification: Notification) { cycle = nil }
+    func windowDidResignKey(_ notification: Notification) {
+        guard notification.object as? NSWindow === panel else { return }
+        cycle = nil
+        if isQuickHistory && historyVisible { hide() }
+    }
 
     func handleShortcut(_ action: PasteAction, pressed: Bool = true, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         switch action {
         case .history:
             guard shortcuts.historyPress(pressed: pressed, at: time) else { return }
             guard canPresent else { cycle = nil; show(.history); return }
+            if panel?.isKeyWindow == true, (panel?.firstResponder as? NSTextView)?.hasMarkedText() == true {
+                cycle = nil
+                return
+            }
             // A second tap can arrive while the panel is still becoming key.
             // Reopening would replace the original paste destination.
             if tab != .history || !historyVisible || (panel?.isKeyWindow != true && cycle == nil) {
-                show(.history)
+                showQuickHistory()
             }
             if historyVisible { recordHistoryPress(shortcuts.historyModifiers, at: time) }
             else { cycle = nil }
@@ -247,50 +268,107 @@ struct ManualCopyOrigin {
         panel?.title = L("クリップボード · Waco")
     }
 
-    func show(_ requested: PasteTab) {
+    func showQuickHistory() { present(.history, quick: true) }
+
+    func show(_ requested: PasteTab) { present(requested, quick: false) }
+
+    private func present(_ requested: PasteTab, quick: Bool) {
         cycle = nil
         guard canPresent else {
             model.notify(L("撮影・録画やダイアログを閉じてから開いてください。"))
             return
         }
         scheduledPaste?.cancel()
-        if panel == nil {
-            let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 850, height: 526),
-                                 styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-            window.contentMinSize = NSSize(width: 780, height: 460)
-            window.isReleasedWhenClosed = false
-            window.delegate = self
-            window.isFloatingPanel = true
-            window.hidesOnDeactivate = true
-            window.level = .floating
-            window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-            let host = NSHostingView(rootView: PastePanelView(controller: self))
-            // A scrollable form must not resize the panel when switching tabs.
-            host.sizingOptions = []
-            window.contentView = host
-            panel = window
-        }
-        guard let panel else { return }
-        refreshWindowTitle()
-        if !panel.isKeyWindow {
+        // Switching to the full history is part of the same invocation.
+        // Remember the destination before changing windows or activating Waco.
+        let continuing = panel?.isKeyWindow == true
+        if !continuing {
             store.poll()
             let front = NSWorkspace.shared.frontmostApplication
             target = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
             targetName = target?.localizedName
             origin?.observe(front?.bundleIdentifier, count: board().changeCount)
+            if requested == .history { query = ""; selection = PasteSelection() }
+        }
+        let panel = preparePanel(quick: quick)
+        if !panel.isKeyWindow {
             let pointer = NSEvent.mouseLocation
             if let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }) ?? NSScreen.main {
                 panel.setFrameOrigin(Self.origin(pointer: pointer, visible: screen.visibleFrame, size: panel.frame.size))
             }
-            if requested == .history { query = ""; selection = PasteSelection() }
         }
         notice = nil
         tab = store.temporary && !requested.availableInTemporaryMode ? .history : requested
         if tab != requested { notice = { L("一時履歴を終了すると「%@」を使えます。", requested.title) } }
-        NSApp.activate(ignoringOtherApps: true)
+        if !quick { NSApp.activate(ignoringOtherApps: true) }
         panel.makeKeyAndOrderFront(nil)
         historyVisible = panel.isVisible
         if tab == .history { searchRequest += 1 }
+    }
+
+    // AppKit determines non-activating behavior when a panel is created.
+    // Keep only one hosting tree alive, so a hidden detail preview cannot
+    // respond to quick selections or start loading a URL.
+    func preparePanel(quick: Bool) -> NSPanel {
+        if let panel, quick != isQuickHistory {
+            // The implicit first item in chronological order may be far below
+            // the pinned items in the full view. Transfer its identity.
+            if isQuickHistory && selection.cursor == nil { selection.focus(rows.first?.id) }
+            endHistoryInteraction()
+            if !isQuickHistory, let size = panel.contentView?.bounds.size { detailSize = size }
+            panel.delegate = nil
+            panel.orderOut(nil)
+            panel.contentView = nil
+            panel.close()
+            self.panel = nil
+        }
+        if quick {
+            tab = .history
+            recognition?.cancel()
+            commands = false
+            editingSeparator = false
+            findInEditor = false
+            kind = nil
+            lengthFilter = PasteLengthFilter()
+            includeCaptures = false
+            query = ""
+            quickPinnedOnly = false
+            selection = PasteSelection()
+        } else if quickPinnedOnly {
+            quickPinnedOnly = false
+        }
+        if let panel { return panel }
+        let window: NSPanel
+        if quick {
+            window = QuickHistoryPanel()
+            self.panel = window
+            let host = NSHostingView(rootView: QuickHistoryView(controller: self, store: store))
+            host.sizingOptions = []
+            window.contentView = host
+        } else {
+            window = NSPanel(contentRect: NSRect(origin: .zero, size: detailSize),
+                             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+            window.contentMinSize = NSSize(width: 780, height: 460)
+            self.panel = window
+            let host = NSHostingView(rootView: PastePanelView(controller: self))
+            // A scrollable form must not resize the panel when switching tabs.
+            host.sizingOptions = []
+            window.contentView = host
+        }
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.isFloatingPanel = true
+        window.hidesOnDeactivate = !quick
+        window.level = .floating
+        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        refreshWindowTitle()
+        return window
+    }
+
+    private func resetQuickSelection() {
+        cycle = nil
+        selection = PasteSelection()
+        notice = nil
     }
 
     func hide() {
@@ -327,6 +405,7 @@ struct ManualCopyOrigin {
         deletion = nil
         includeCaptures = false
         query = ""
+        quickPinnedOnly = false
         kind = nil
         lengthFilter = PasteLengthFilter()
         custom = ""
@@ -368,6 +447,7 @@ struct ManualCopyOrigin {
             return
         }
         kind = nil
+        quickPinnedOnly = false
         query = ""
         lengthFilter = PasteLengthFilter()
         selection = PasteSelection()
@@ -375,9 +455,33 @@ struct ManualCopyOrigin {
     }
 
     var rows: [PasteEntry] {
-        PasteEntry.results(clips: store.items, library: model.library, index: model.textIndex,
-                           query: query.trimmingCharacters(in: .whitespacesAndNewlines), kind: kind,
-                           includeCaptures: includeCaptures, temporary: store.temporary, length: lengthFilter)
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if isQuickHistory {
+            return store.items.filter { (!quickPinnedOnly || $0.pinned) && (term.isEmpty || $0.matches(term)) }
+                .sorted { $0.createdAt > $1.createdAt }.map(PasteEntry.clip)
+        }
+        return PasteEntry.results(clips: store.items, library: model.library, index: model.textIndex,
+                                  query: term, kind: kind, includeCaptures: includeCaptures,
+                                  temporary: store.temporary, length: lengthFilter)
+    }
+
+    func chooseQuickHistory(_ id: UUID, modifiers: NSEvent.ModifierFlags = []) {
+        guard isQuickHistory, canPresent else { return }
+        cycle = nil
+        let visible = rows
+        guard let entry = visible.first(where: { $0.id == id }) else { return }
+        switch modifiers.intersection([.shift, .command, .control, .option]) {
+        case []:
+            selection.focus(id)
+            sendEntries([entry], paste: true)
+        case .command:
+            selection.toggle(id)
+            show(.history)
+        case .shift:
+            selection.extend(to: id, ids: visible.map(\.id))
+            show(.history)
+        default: break
+        }
     }
 
     // Search narrows the left list, while the ordered items remain visible on
@@ -544,13 +648,17 @@ struct ManualCopyOrigin {
     }
 
     func send(_ items: [ClipItem], paste: Bool) {
-        guard copy(items), paste else { return }
-        let board = board()
-        guard let target, ApplicationRecipient(app: target).canPaste else {
-            notice = { L("コピーしました。貼り付け先で ⌘V を押してください。") }
+        guard copy(items) else { return }
+        guard paste else {
+            if isQuickHistory { hide() }
             return
         }
-        let recipient = ApplicationRecipient(app: target)
+        let board = board()
+        guard let recipient = automaticRecipient else {
+            notice = { L("コピーしました。貼り付け先で ⌘V を押してください。") }
+            if isQuickHistory { hide() }
+            return
+        }
         let change = board.changeCount
         hide()
         scheduledPaste?.cancel()
@@ -569,6 +677,7 @@ struct ManualCopyOrigin {
             if tab == .editor && findInEditor { findInEditor = false }
             else if tab == .history && !selection.order.isEmpty { selection = PasteSelection(cursor: selection.cursor) }
             else if tab == .history && !query.isEmpty { query = "" }
+            else if isQuickHistory && quickPinnedOnly { quickPinnedOnly = false }
             else if tab == .history && kind != nil { kind = nil }
             else if tab == .history && lengthFilter.isActive { lengthFilter = PasteLengthFilter() }
             else if expanded { restoreCompactFrame() }
@@ -576,7 +685,11 @@ struct ManualCopyOrigin {
             return true
         }
         guard tab == .history, !editingSeparator else { return false }
-        if shortcuts.opensCommands(event), !rows.isEmpty { commands = true; return true }
+        if shortcuts.opensCommands(event), !rows.isEmpty {
+            if isQuickHistory { show(.history) }
+            commands = true
+            return true
+        }
         if flags == .command && event.keyCode == kVK_ANSI_F { searchRequest += 1; return true }
         if let view = panel.firstResponder as? NSTextView, !view.isEditable, view.selectedRange().length > 0 {
             return false
@@ -586,6 +699,26 @@ struct ManualCopyOrigin {
     }
 
     func handleHistoryKey(_ code: Int, flags: NSEvent.ModifierFlags, textSelected: Bool, repeated: Bool) -> Bool {
+        if isQuickHistory {
+            if flags == .command && code == kVK_ANSI_W { hide(); return true }
+            if flags == .command && [kVK_ANSI_P, kVK_ANSI_E, kVK_ANSI_R].contains(code) {
+                guard !repeated, case .clip(let clip)? = selectedEntries(in: rows).first else { return true }
+                switch code {
+                case kVK_ANSI_P: store.togglePin(clip.id)
+                case kVK_ANSI_E: show(.history); edit(clip)
+                default:
+                    if clip.kind == .url, let link = PasteLink(clip.text) {
+                        if NSWorkspace.shared.open(link.url) { hide() }
+                        else { notice = { L("URLを開けませんでした。") } }
+                    }
+                }
+                return true
+            }
+            if flags.isEmpty, code == kVK_Space, query.isEmpty, !textSelected {
+                if !repeated { show(.history) }
+                return true
+            }
+        }
         if flags == .command {
             if let i = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5,
                         kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9].firstIndex(of: code) {
@@ -602,7 +735,13 @@ struct ManualCopyOrigin {
                 if !repeated { sendSelected(paste: false) }
             case kVK_Delete:
                 guard !textSelected && query.isEmpty else { return false }
-                if !repeated { requestDeletion() }
+                if !repeated {
+                    if isQuickHistory {
+                        guard let id = selectedEntries(in: rows).first?.id else { return true }
+                        show(.history)
+                        deletion = [id]
+                    } else { requestDeletion() }
+                }
             case kVK_UpArrow: selection.focus(rows.first?.id)
             case kVK_DownArrow: selection.focus(rows.last?.id)
             default: return false
@@ -617,10 +756,12 @@ struct ManualCopyOrigin {
             return true
         case kVK_UpArrow, kVK_DownArrow:
             selection.step(code == kVK_UpArrow ? -1 : 1, ids: rows.map(\.id), extending: flags == .shift)
+            if isQuickHistory && flags == .shift && !selection.order.isEmpty { show(.history) }
         case kVK_Return, kVK_ANSI_KeypadEnter:
             guard !repeated else { return true }
             if flags == .shift {
                 if let id = selection.cursor ?? rows.first?.id { selection.toggle(id) }
+                if isQuickHistory && !selection.order.isEmpty { show(.history) }
             } else { sendSelected(paste: true) }
         default: return false
         }

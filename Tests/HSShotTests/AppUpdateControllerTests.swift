@@ -6,6 +6,10 @@ import XCTest
 final class AppUpdateControllerTests: XCTestCase {
     private let current = "1.4.1"
     private let samplePackage = URL(fileURLWithPath: "/fixture/HS-Shot-1.5.0.pkg")
+    private let unusedStage: (SoftwareUpdateRelease) async throws -> StagedUpdate = { _ in
+        XCTFail("Unexpected automatic download")
+        throw URLError(.unsupportedURL)
+    }
 
     private func preferences() throws -> UserDefaults {
         let name = "HSShot-controller-tests-" + UUID().uuidString
@@ -15,12 +19,18 @@ final class AppUpdateControllerTests: XCTestCase {
     }
 
     /// Build a real, validated release from an isolated URLProtocol response.
-    private func release(_ version: String) async throws -> SoftwareUpdateRelease {
+    private func release(_ version: String, archiveSigned: Bool? = nil) async throws -> SoftwareUpdateRelease {
         let repository = "https://github.com/kaiamucun/HS_Shot"
         let api = "https://api.github.com/repos/kaiamucun/HS_Shot/releases?per_page=100&page=1"
-        let name = "HS-Shot-" + version + ".pkg"
-        let assets: [[String: Any]] = [name, name + ".sha256"].map { filename in
-            ["name": filename, "size": 128, "state": "uploaded",
+        let name = archiveSigned == nil ? "HS-Shot-\(version).pkg" : "Waco-\(version).dmg"
+        let archive = "Waco-\(version).zip"
+        var files = [(name, 128), (name + ".sha256", 128)]
+        if let archiveSigned {
+            files += [(archive, 128), (archive + ".sha256", 64 + 2 + archive.utf8.count + 1)]
+            if archiveSigned { files.append((archive + ".sig", 64)) }
+        }
+        let assets: [[String: Any]] = files.map { filename, size in
+            ["name": filename, "size": size, "state": "uploaded",
              "browser_download_url": repository + "/releases/download/v" + version + "/" + filename]
         }
         let metadata: [String: Any] = ["tag_name": "v" + version, "html_url": repository + "/releases/tag/v" + version,
@@ -42,10 +52,13 @@ final class AppUpdateControllerTests: XCTestCase {
                                 XCTFail("Unexpected download"); throw URLError(.unsupportedURL)
                             },
                             notify: @escaping (String) async throws -> Void = { _ in XCTFail("Unexpected notification") },
-                            permission: @escaping () async throws -> Bool = { XCTFail("Unexpected permission request"); return false })
+                            permission: @escaping () async throws -> Bool = { XCTFail("Unexpected permission request"); return false },
+                            findStable: ((String) async throws -> SoftwareUpdateRelease?)? = nil,
+                            stage: ((SoftwareUpdateRelease) async throws -> StagedUpdate)? = nil)
         -> AppUpdateController {
         AppUpdateController(version: current, defaults: defaults, findUpdate: find,
-                            download: download, notify: notify, requestPermission: permission)
+                            download: download, notify: notify, requestPermission: permission,
+                            findStableUpdate: findStable, stageUpdate: stage)
     }
 
     private func waitUntil(_ description: String, file: StaticString = #filePath, line: UInt = #line,
@@ -97,6 +110,200 @@ final class AppUpdateControllerTests: XCTestCase {
         restarted.autoCheck = true
         try await waitUntil("reenabling triggers a check") { !restarted.isChecking }
         XCTAssertEqual(checks, 2)
+    }
+
+    func testAutoInstallIsOptInAndRequiresAutomaticChecksAcrossLaunches() throws {
+        let defaults = try preferences()
+        let model = controller(defaults, find: { _ in nil }, stage: unusedStage)
+        XCTAssertTrue(model.canAutoInstall)
+        XCTAssertFalse(model.autoInstall)
+        model.autoCheck = false
+        model.autoInstall = true
+        XCTAssertTrue(model.autoCheck)
+        let unsupported = controller(defaults, find: { _ in nil })
+        XCTAssertFalse(unsupported.canAutoInstall)
+        XCTAssertFalse(unsupported.autoInstall)
+        let restarted = controller(defaults, find: { _ in nil }, stage: unusedStage)
+        XCTAssertTrue(restarted.autoCheck)
+        XCTAssertTrue(restarted.autoInstall)
+        restarted.autoCheck = false
+        XCTAssertFalse(restarted.autoInstall)
+        let disabled = controller(defaults, find: { _ in nil }, stage: unusedStage)
+        XCTAssertFalse(disabled.autoCheck)
+        XCTAssertFalse(disabled.autoInstall)
+        disabled.autoCheck = true
+        XCTAssertFalse(disabled.autoInstall)
+    }
+
+    func testStartupAndManualChecksShareStableUpdateAndInstallOnceOnlyAtTermination() async throws {
+        let defaults = try preferences()
+        let next = try await release("1.6.0", archiveSigned: true)
+        controller(defaults, find: { _ in nil }, stage: unusedStage).autoInstall = true
+        var requests: [String] = []
+        var staged: [String] = []
+        var installed: [String] = []
+        let model = controller(defaults, find: { _ in
+            XCTFail("Automatic installation requires the stable feed"); return nil
+        }, findStable: { version in
+            requests.append(version)
+            return next
+        }, stage: { release in
+            staged.append(release.version)
+            return StagedUpdate(install: { installed.append(release.version) },
+                                discard: { XCTFail("The installer takes ownership of this update") })
+        })
+        model.start()
+        try await waitUntil("startup staging completes") { !model.isChecking }
+        XCTAssertTrue(model.isReadyToInstall)
+        XCTAssertEqual(model.availableVersion, next.version)
+        model.checkManually()
+        try await waitUntil("manual stable check completes") { !model.isChecking }
+        XCTAssertEqual(requests, [current, current])
+        XCTAssertEqual(staged, [next.version])
+        XCTAssertTrue(installed.isEmpty)
+        model.installOnTermination()
+        model.installOnTermination()
+        XCTAssertEqual(installed, [next.version])
+        XCTAssertFalse(model.isReadyToInstall)
+    }
+
+    func testFailedInstallIsDiscardedAndDoesNotLoopAcrossLaunchesUntilManualRetry() async throws {
+        let defaults = try preferences()
+        let next = try await release("1.6.0", archiveSigned: true)
+        var staged = 0
+        var discarded = 0
+        let stage: (SoftwareUpdateRelease) async throws -> StagedUpdate = { _ in
+            staged += 1
+            return StagedUpdate(install: { throw UpdateInstallError.installerUnavailable },
+                                discard: { discarded += 1 })
+        }
+        let model = controller(defaults, find: { _ in nil }, findStable: { _ in next }, stage: stage)
+        model.autoInstall = true
+        model.start()
+        try await waitUntil("initial update is ready") { !model.isChecking }
+        model.installOnTermination()
+        XCTAssertEqual(discarded, 1)
+        XCTAssertFalse(model.isReadyToInstall)
+        let restarted = controller(defaults, find: { _ in nil }, findStable: { _ in next }, stage: stage)
+        restarted.start()
+        try await waitUntil("failed version is recognized") { !restarted.isChecking }
+        XCTAssertEqual(restarted.availableVersion, next.version)
+        XCTAssertEqual(staged, 1)
+        XCTAssertFalse(restarted.isReadyToInstall)
+        restarted.checkManually()
+        try await waitUntil("manual retry finishes") { !restarted.isChecking }
+        XCTAssertTrue(restarted.isReadyToInstall)
+        XCTAssertEqual(staged, 2)
+        restarted.autoInstall = false
+        XCTAssertEqual(discarded, 2)
+    }
+
+    func testReplacementAndWithdrawalDiscardPreviouslyStagedUpdates() async throws {
+        let first = try await release("1.5.0", archiveSigned: true)
+        let second = try await release("1.6.0", archiveSigned: true)
+        var latest: SoftwareUpdateRelease? = first
+        var discarded: [String] = []
+        let model = controller(try preferences(), find: { _ in nil }, findStable: { _ in latest }, stage: { release in
+            StagedUpdate(install: { XCTFail("Never install a withdrawn update") },
+                         discard: { discarded.append(release.version) })
+        })
+        model.autoInstall = true
+        model.start()
+        try await waitUntil("initial release is staged") { !model.isChecking }
+        XCTAssertTrue(model.isReadyToInstall)
+        latest = second
+        model.checkManually()
+        try await waitUntil("replacement is staged") { !model.isChecking }
+        XCTAssertEqual(discarded, [first.version])
+        XCTAssertEqual(model.availableVersion, second.version)
+        XCTAssertTrue(model.isReadyToInstall)
+        latest = nil
+        model.checkManually()
+        try await waitUntil("withdrawal is processed") { !model.isChecking }
+        XCTAssertNil(model.availableVersion)
+        XCTAssertFalse(model.isReadyToInstall)
+        XCTAssertEqual(discarded, [first.version, second.version])
+        model.installOnTermination()
+    }
+
+    func testLosingSignatureForSameVersionDiscardsAutomaticUpdateAndKeepsManualInstaller() async throws {
+        let signed = try await release("1.6.0", archiveSigned: true)
+        let unsigned = try await release("1.6.0", archiveSigned: false)
+        var latest = signed
+        var discarded = 0
+        var opened: [URL] = []
+        let image = URL(fileURLWithPath: "/fixture/Waco-1.6.0.dmg")
+        let model = controller(try preferences(), find: { _ in nil }, download: { release in
+            XCTAssertEqual(release, unsigned)
+            return image
+        }, findStable: { _ in latest }, stage: { release in
+            XCTAssertEqual(release, signed)
+            return StagedUpdate(install: { XCTFail("Signature is no longer published") }, discard: { discarded += 1 })
+        })
+        model.openInstaller = { opened.append($0) }
+        model.autoInstall = true
+        model.start()
+        try await waitUntil("signed update is staged") { !model.isChecking }
+        XCTAssertTrue(model.isReadyToInstall)
+        latest = unsigned
+        model.checkManually()
+        try await waitUntil("unsigned replacement is visible") { !model.isChecking }
+        XCTAssertEqual(discarded, 1)
+        XCTAssertFalse(model.isReadyToInstall)
+        XCTAssertEqual(model.availableVersion, unsigned.version)
+        XCTAssertTrue(opened.isEmpty)
+        model.installAvailableUpdate()
+        try await waitUntil("manual download completes") { !model.isDownloading }
+        XCTAssertEqual(opened, [image])
+        model.installOnTermination()
+    }
+
+    func testDisablingAutoInstallWhileVerifyingDiscardsLateResult() async throws {
+        let next = try await release("1.6.0", archiveSigned: true)
+        var gate: CheckedContinuation<StagedUpdate, Never>?
+        var discarded = 0
+        let model = controller(try preferences(), find: { _ in nil }, findStable: { _ in next }, stage: { _ in
+            await withCheckedContinuation { gate = $0 }
+        })
+        model.autoInstall = true
+        model.start()
+        try await waitUntil("verification is in flight") { gate != nil }
+        XCTAssertTrue(model.isChecking)
+        XCTAssertTrue(model.isStaging)
+        XCTAssertFalse(model.isReadyToInstall)
+        model.autoInstall = false
+        XCTAssertFalse(model.isStaging)
+        XCTAssertTrue(model.autoCheck)
+        gate?.resume(returning: StagedUpdate(install: { XCTFail("Late update must not be installed") },
+                                             discard: { discarded += 1 }))
+        try await waitUntil("late update is discarded") { discarded == 1 && !model.isChecking }
+        XCTAssertFalse(model.isReadyToInstall)
+        model.installOnTermination()
+    }
+
+    func testFailedVerificationCanBeRetriedAndTurningOffChecksDiscardsReadyUpdate() async throws {
+        let next = try await release("1.6.0", archiveSigned: true)
+        var attempts = 0
+        var discarded = 0
+        let model = controller(try preferences(), find: { _ in nil }, findStable: { _ in next }, stage: { _ in
+            attempts += 1
+            if attempts == 1 { throw SoftwareUpdateError.invalidSignature }
+            return StagedUpdate(install: { XCTFail("Installation was cancelled") }, discard: { discarded += 1 })
+        })
+        model.autoInstall = true
+        model.start()
+        try await waitUntil("failed verification finishes") { !model.isChecking }
+        XCTAssertFalse(model.isReadyToInstall)
+        XCTAssertEqual(model.availableVersion, next.version)
+        model.checkManually()
+        try await waitUntil("retry succeeds") { !model.isChecking }
+        XCTAssertEqual(attempts, 2)
+        XCTAssertTrue(model.isReadyToInstall)
+        model.autoCheck = false
+        XCTAssertFalse(model.autoInstall)
+        XCTAssertFalse(model.isReadyToInstall)
+        model.installOnTermination()
+        XCTAssertEqual(discarded, 1)
     }
 
     func testCancellingAnAutomaticCheckIgnoresItsLateResultWithoutLosingManualCheck() async throws {

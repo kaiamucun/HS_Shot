@@ -29,8 +29,7 @@ private extension TutorialStep {
 struct TutorialView: View {
     let step: TutorialStep
     @ObservedObject var session: TutorialSession
-    let screenPermission: Bool
-    let requestPermission: () -> Void
+    let privacy: PrivacyAccess
     let openPasteSettings: () -> Void
     @AccessibilityFocusState private var readingTitle: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -122,6 +121,7 @@ struct TutorialView: View {
                     primary(L("キーを試す"), icon: "keyboard") { session.pressCapture("2") }
                 }
             } else if step != .welcome && step != .shortcuts {
+                if step == .permission { Text(L("設定はあとからでも。")).foregroundStyle(ShotTheme.muted) }
                 primary(step.nextTitle, action: session.next)
             }
         }.padding(.horizontal, 24).padding(.bottom, 20)
@@ -167,30 +167,20 @@ struct TutorialView: View {
     }
 
     private var permissions: some View {
-        GuidePage(section: L("使い始める準備"), icon: "slider.horizontal.3", title: L("使う機能だけ設定しよう")) {
-            VStack(spacing: 20) {
-                ShotMascot(placement: .library).scaleEffect(1.25).frame(height: 148)
-                Text(L("設定はあとからでも。")).font(.system(size: 17, weight: .bold))
-                Text(L("左下の「設定」から変更できます。"))
-                    .multilineTextAlignment(.center).lineSpacing(4)
-            }
-        } instructions: {
+        GuidePage(section: L("プライバシーとセキュリティ"), icon: "lock.shield", title: L("使う機能だけ設定しよう")) {
             VStack(alignment: .leading, spacing: 16) {
-                Label(L("コピー履歴を残す"), systemImage: "clipboard").font(.headline)
-                Text(L("除外するアプリを選び、ホームで「自動収集」をオン。"))
-                Text(L("自動貼り付けにはアクセシビリティの許可が必要です。"))
-                    .foregroundStyle(ShotTheme.muted)
+                Label(L("Macのシステム設定"), systemImage: "gearshape")
+                    .font(.system(size: 16, weight: .bold))
+                PrivacySteps()
+            }.padding(.top, 48)
+        } instructions: {
+            VStack(alignment: .leading, spacing: 13) {
+                PrivacyControls(access: privacy)
+                Divider()
+                Text(L("コピー履歴を残す場合は、除外アプリを選んでからホームで「自動収集」をオンにします。"))
+                    .font(.system(size: 12)).foregroundStyle(ShotTheme.muted)
                 Button(L("除外アプリとキーの設定…"), action: openPasteSettings)
-                Divider().padding(.vertical, 4)
-                Label(L("スクショ・文字認識・録画"), systemImage: "viewfinder").font(.headline)
-                if screenPermission {
-                    Label(L("画面収録は許可済みです。"), systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(ShotTheme.accent)
-                } else {
-                    Text(L("システム設定でWacoの画面収録を許可してください。"))
-                    Button(L("画面収録を許可…"), action: requestPermission)
-                }
-            }.lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -216,7 +206,7 @@ struct TutorialView: View {
                         Text(L("範囲を選択")).font(.headline)
                         GuideKeys(key: "2") { session.go(to: .capture) }
                         Text(session.captureConflicts.contains("2") ? L("競合中・メニューから撮影") :
-                                screenPermission ? L("囲んで撮影") : L("撮影には画面収録の許可が必要"))
+                                privacy.granted.contains(.screenRecording) ? L("囲んで撮影") : L("撮影には画面収録の許可が必要"))
                     }
                 }
                 HStack(spacing: 20) {

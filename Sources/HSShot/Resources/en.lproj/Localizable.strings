@@ -12,6 +12,21 @@
 "保存とショートカットの設定" = "Storage & Shortcuts";
 "一時履歴" = "Temporary History";
 "コピー履歴" = "Clipboard History";
+"コピー履歴を検索" = "Search clipboard history";
+"一時履歴を検索" = "Search temporary history";
+"すべての履歴を表示" = "Show All Items";
+"ピン留めだけ表示" = "Show Pinned Items Only";
+"もう一度 V を押すと前のコピーへ" = "Press V again for the previous copy";
+"↑↓ 選択　↩ 貼り付け" = "↑↓ Select    ↩ Paste";
+"↑↓ 選択　↩ コピー後に ⌘V" = "↑↓ Select    ↩ Copy, then ⌘V to paste";
+"詳細" = "Details";
+"プレビュー・編集・まとめ貼りを開く" = "Open preview, editing and multi-paste";
+"自動貼り付けを設定…" = "Set Up Auto-Paste…";
+"自動貼り付け" = "Auto-Paste";
+"履歴などから選んだ内容を、パネルを開く前に使っていたアプリに貼り付けます。" = "Paste the selected content into the app you were using before opening the panel.";
+"選んだ内容をコピーします。貼り付け先で ⌘V を押してください。" = "Copy the selected content. Press ⌘V in the destination app to paste.";
+"他のアプリの操作には許可が必要です。" = "Controlling other apps requires permission.";
+"許可するまでは、コピー後に ⌘V で貼り付けられます。" = "Until access is granted, press ⌘V after copying to paste.";
 "通常の履歴や定型文は非表示です。" = "Saved history and snippets are hidden.";
 "文章や画像を検索して貼り付け" = "Find and paste text or images";
 "自動収集" = "Auto-save";
@@ -33,11 +48,14 @@
 "次のコピーから一時履歴に記録します。一時履歴を終了すると、通常の履歴への自動収集が続きます。" = "Waco will save your next copy to Temporary History. When you leave Temporary History, Auto-save will continue in your regular history.";
 "次のコピーから文章・画像・ファイルの場所などをこのMacに暗号化して保存します。機密情報を扱うアプリは、先に除外してください。" = "Starting with your next copy, Waco will encrypt and save text, images and file paths on this Mac. Exclude apps that handle sensitive information first.";
 "撮影と録画" = "Screenshots & Recording";
+"同じ位置を撮影し、コピーせずに編集画面を開きます" = "Capture the same area and open the editor without copying";
+"同じ位置を撮影し、新しい画像として保存します" = "Capture the same area as a new image";
 "遅延なし" = "No Delay";
 "%@秒後に撮影" = "Capture in %@ seconds";
 "タイマーなし" = "Timer Off";
 "%@秒タイマー" = "%@-second Timer";
 "範囲を選択" = "Select Area";
+"ドラッグで撮影。前回の枠が表示されたときはReturnで同じ範囲を撮影できます" = "Drag to capture. If the previous outline appears, press Return to capture that area again.";
 "ウィンドウ" = "Window";
 "画面全体" = "Full Screen";
 "画面を録画" = "Record Screen";
@@ -155,6 +173,7 @@
 "テキストを認識  ⌘⇧8" = "Recognize Text  ⌘⇧8";
 "スクロール結合…" = "Stitch Screenshots…";
 "録画を開始・停止  ⌘⇧9" = "Start or Stop Recording  ⌘⇧9";
+"前回の範囲を撮影" = "Capture Last Area";
 "アップデートを確認…" = "Check for Updates…";
 "アップデートを確認中…" = "Checking for Updates…";
 "Wacoを終了して %@ にアップデート…" = "Quit Waco and Update to %@…";
@@ -169,6 +188,7 @@
 "保存" = "Save";
 "プレビューを閉じる" = "Close Preview";
 "ピン留め" = "Pin";
+"%@ の範囲を撮影し、新しい画像として保存します" = "Capture the %@ area as a new image";
 "録画を保存中…" = "Saving recording…";
 "画面を録画中" = "Recording screen";
 "録画を停止して保存" = "Stop and save recording";
@@ -593,8 +613,8 @@
 "このキーは登録できませんでした。別の組み合わせを選んでください。" = "Couldn’t register this shortcut. Choose another key combination.";
 "履歴キーを1回押すと一覧が開きます。例えば ⌘⇧V なら、⌘⇧ を押したまま V を押すたびに次の項目に移ります。項目を選んでから修飾キーをすべて離すと貼り付けます。Esc で中止できます。" = "Press the shortcut once to open history. For example, with ⌘⇧V, hold ⌘⇧ and press V again to move to the next item. Release all modifier keys to paste your selection. Press Esc to cancel.";
 "⌘を押したまま C を2回押して編集" = "Hold ⌘ and Press C Twice to Edit";
-"自動貼り付けと2回押しにはアクセシビリティの許可が必要です。2回押しをオンにすると、ほかのアプリでのキー操作を検出します。キー入力は保存しません。画像は変更すると原本を含む下書きが撮影ライブラリに残ります。" = "Automatic pasting and double-press editing require Accessibility access. When double-press editing is on, Waco detects key presses in other apps without saving them. Editing an image saves a draft and the original in the Capture Library.";
-"アクセシビリティ許可済み" = "Accessibility access granted";
+"自動貼り付けと2回押しには「%@」の許可が必要です。2回押しをオンにすると、ほかのアプリでのキー操作を検出します。キー入力は保存しません。画像は変更すると原本を含む下書きが撮影ライブラリに残ります。" = "Automatic pasting and double-press editing require %@ access. When double-press editing is on, Waco detects key presses in other apps without saving them. Editing an image saves a draft and the original in the Capture Library.";
+"「%@」は許可済みです。" = "Access granted in %@.";
 "手動でコピー・貼り付けが使えます" = "You can copy and paste manually";
 "システム設定を開く" = "Open System Settings";
 "再確認" = "Check Again";
@@ -642,6 +662,7 @@
 "選択した注釈のスタイルを変更しました。⌘Z で元に戻せます" = "Style updated. Press ⌘Z to undo.";
 "テキストを削除しました。⌘Z で元に戻せます" = "Text deleted. Press ⌘Z to undo.";
 "テキストを修正しました。⌘Z で元に戻せます" = "Text updated. Press ⌘Z to undo.";
+"大きさを調整しました。⌘Z で元に戻せます" = "Annotation resized. Press ⌘Z to undo.";
 "端点を調整しました。⌘Z で元に戻せます" = "Endpoint adjusted. Press ⌘Z to undo.";
 "注釈を移動しました" = "Annotation moved.";
 "注釈を削除しました。⌘Z で元に戻せます" = "Annotation deleted. Press ⌘Z to undo.";
@@ -651,6 +672,7 @@
 "テキストを入力" = "Enter text";
 "テキストを入力：Enter で確定 / Esc で取消" = "Type your text. Press Return to apply or Esc to cancel.";
 "テキスト入力を取り消しました" = "Text entry canceled.";
+"四隅をドラッグしてサイズ変更。内側をドラッグして移動できます。" = "Drag a corner to resize. Drag inside the shape to move it.";
 "ダブルクリックで文字を修正 / 右側で色・文字サイズ / ドラッグで移動" = "Double-click to edit text. Adjust color and size on the right. Drag to move.";
 "両端の丸をドラッグで調整 / 右側で色・太さ / Delete で削除" = "Drag either end to adjust. Change color and width on the right. Press Delete to remove.";
 "ドラッグで移動 / 右側でスタイル変更 / Delete で削除 / Esc で選択解除" = "Drag to move. Change the style on the right. Press Delete to remove or Esc to deselect.";
@@ -663,10 +685,24 @@
 "最初に選んだディスプレイが見つかりません。接続を確認してください。" = "The selected display is unavailable. Check its connection.";
 "範囲を選択 — Waco" = "Select Area — Waco";
 
+/* AreaSelectionView */
+"範囲を選択。ドラッグして撮影。Shiftで正方形、スペースで移動、Lでルーペ切り替え、Escでキャンセル。" = "Select Area. Drag to capture. Hold Shift for a square or Space to move. Press L to toggle the magnifier or Esc to cancel.";
+"前回の範囲を矢印キーで1ピクセル、Shiftと矢印キーで10ピクセル移動。Returnで撮影" = "Use the arrow keys to move the last area by 1 pixel. Hold Shift to move by 10 pixels. Press Return to capture.";
+"離して撮影" = "Release to capture";
+"ドラッグで撮影" = "Drag to capture";
+"この画面に移動して ↩" = "Move the pointer here and press ↩";
+"↩ 再撮影   ·   矢印キーで移動" = "↩ Retake   ·   Arrow keys to move";
+"Shift 正方形   ·   Space 移動   ·   L ルーペ   ·   Esc 中止" = "Shift for square   ·   Space to move   ·   L for magnifier   ·   Esc to cancel";
+"L ルーペ   ·   Esc 中止" = "L for magnifier   ·   Esc to cancel";
+"Esc 中止" = "Esc to cancel";
+
+/* CaptureCountdown */
+"撮影まで %@ 秒" = "Capture in %@s";
+
 /* CaptureServices */
 "撮影までの待ち時間は0〜3,600秒で指定してください。" = "Set a capture delay between 0 and 3,600 seconds.";
 "別の撮影が進行中です。選択を完了するか、Escキーでキャンセルしてください。" = "A capture is in progress. Finish selecting an area or press Esc to cancel.";
-"画面収録の許可が必要です。システム設定 → プライバシーとセキュリティ → 画面収録（画面とシステムオーディオの収録）でWacoを許可し、アプリを再起動してください。" = "Waco needs permission to record your screen. Open System Settings → Privacy & Security → Screen Recording (Screen & System Audio Recording), allow Waco, then restart the app.";
+"画面収録の許可が必要です。「画面収録とシステムオーディオ録音」でWacoをオンにします。音声のみの許可では撮影できません。一覧にない場合は「＋」で追加し、求められたらWacoを開き直してください。" = "Waco needs screen recording permission. Turn on Waco in Screen & System Audio Recording. Audio-only access cannot capture the screen. If Waco is missing, click + to add it. Quit and reopen Waco if prompted.";
 "スクリーンショットを保存できませんでした。%@" = "Couldn’t save the screenshot. %@";
 "撮影をやり直してください。" = "Try capturing again.";
 "画像ファイルを作成できませんでした。" = "Couldn’t create the image file.";
@@ -678,6 +714,7 @@
 "この編集データは新しい形式です。Wacoを更新してから開いてください。保存済みの画像はコピー・書き出しできます。" = "These edits use a newer format. Update Waco to open them. You can still copy or export the saved image.";
 
 /* EditorWindow */
+"編集を引き継ぎました。黒塗りや切り抜きの位置を確認してください" = "Edits carried over. Check the redactions and crop area before sharing.";
 "変更を保存中…" = "Saving…";
 "自動保存できません：%@" = "Autosave failed. %@";
 "自動保存済み" = "Autosaved";
@@ -699,6 +736,8 @@
 "注釈カラー" = "Annotation color";
 "線の太さ" = "Line width";
 "文字サイズ" = "Text size";
+"クリックで選択、ドラッグで移動。図形は四隅、矢印・線は両端で調整。文字はダブルクリックで修正できます。" = "Click to select, then drag to move. Drag the corners of shapes or the ends of lines and arrows to adjust them. Double-click text to edit.";
+"矢印キーで 1 px、Shift＋矢印キーで 10 px 移動" = "Use the arrow keys to move 1 px. Hold Shift to move 10 px.";
 "選択した注釈を削除" = "Delete Annotation";
 "配置するテキスト" = "Text to insert";
 "画像をクリック → 入力 → Enter で確定" = "Click the image, type, then press Return.";
@@ -735,6 +774,11 @@
 "一度に結合できる画像は128枚までです。分けて結合してください。" = "Stitch up to 128 images at a time. Split these into smaller groups.";
 "画像の作成に必要なメモリを確保できませんでした。画像を少なくして試してください。" = "There isn’t enough memory to create this image. Try fewer images.";
 "画像の文字を読み取れませんでした。%@" = "Couldn’t read the text in the image. %@";
+
+/* QuickAccessPreviewState */
+"前回の範囲を共有用に撮影" = "Capture Last Area for Sharing";
+"同じ範囲をもう一度撮影" = "Capture Same Area";
+"編集を引き継いで再撮影" = "Retake with Edits";
 
 /* RecordingService */
 "録画の開始または保存処理が進行中です。完了までお待ちください。" = "A recording is starting or being saved. Wait for it to finish.";
@@ -785,8 +829,8 @@
 "設定はあとからでも。" = "You can do this later.";
 "左下の「設定」から変更できます。" = "Open Settings in the bottom left anytime.";
 "コピー履歴を残す" = "Save Clipboard History";
-"除外するアプリを選び、ホームで「自動収集」をオン。" = "Exclude apps first, then enable Auto-save on the Home screen.";
-"自動貼り付けにはアクセシビリティの許可が必要です。" = "Automatic pasting requires Accessibility access.";
+"コピー履歴を残す場合は、除外アプリを選んでからホームで「自動収集」をオンにします。" = "To save clipboard history, choose apps to exclude, then turn on Auto-save on Home.";
+"自動貼り付けには「%@」の許可が必要です。" = "Auto-paste requires permission in %@.";
 "除外アプリとキーの設定…" = "Set Exclusions and Shortcuts…";
 "スクショ・文字認識・録画" = "Screenshots, Text Recognition and Recording";
 "画面収録は許可済みです。" = "Screen Recording access granted.";
@@ -888,3 +932,41 @@
 "範囲を選択。ドラッグして撮影、Escでキャンセル" = "Select Area. Drag to capture or press Esc to cancel.";
 "ドラッグして範囲を選択   ·   Escでキャンセル" = "Drag to select an area   ·   Esc to cancel";
 "クリックで選択、ドラッグで移動。文字はダブルクリックで修正、矢印・線は両端の丸で調整できます。" = "Click to select or drag to move. Double-click text to edit it. Drag either end of an arrow or line to adjust it.";
+
+/* Privacy & Security */
+"プライバシーとセキュリティ" = "Privacy & Security";
+"アクセシビリティ" = "Accessibility";
+"デバイスの制御とデータへのアクセス" = "Device Control and Data Access";
+"画面収録とシステムオーディオ録音" = "Screen & System Audio Recording";
+"画面収録" = "Screen Recording";
+"許可済み" = "Allowed";
+"未許可" = "Not allowed";
+"%@の設定を開く" = "Open %@ Settings";
+"「%@」で他のアプリの操作を許可します。⌘C の2回押しにも使います。許可せずに ⌘V で貼ることもできます。" = "In %@, allow Waco to control other apps. Double ⌘C also uses this access. To skip it, paste manually with ⌘V.";
+"スクショ・画面の文字認識・録画に使います。「%@」で、画面も収録できる方を選びます。" = "For screenshots, screen text and recording. Under %@, choose the option that includes the screen.";
+"許可状況を確認しました。" = "Permissions checked.";
+"Wacoに戻ると自動で確認します。" = "Waco checks again when you return.";
+"システム設定から開いてください" = "Open System Settings manually";
+"システム設定 → プライバシーとセキュリティ → %@" = "System Settings → Privacy & Security → %@";
+"「設定を開く」を押すか、システム設定の「プライバシーとセキュリティ」へ。" = "Click Open Settings or go to System Settings → Privacy & Security.";
+"使う機能の一覧で「Waco」をオンにします。" = "Turn on Waco for the feature you want.";
+"設定例" = "Example";
+"再起動を求められたら、Wacoを終了して開き直します。" = "If prompted, quit and reopen Waco.";
+"一覧にWacoがないとき" = "Can’t find Waco in the list?";
+"一覧の下の「＋」から、今使っているWacoを追加してください。" = "Click + below the list and add the copy of Waco you’re using.";
+"使用中のWacoをFinderで表示" = "Show Running App in Finder";
+"Macのシステム設定" = "Mac System Settings";
+"設定手順を見る" = "View Setup Guide";
+"「プライバシーとセキュリティ」→「%@」でWacoをオンにします。許可しない場合はコピー後に ⌘V を押してください。" = "Turn on Waco in Privacy & Security → %@. You can also copy and press ⌘V to paste manually.";
+"オンにしても「未許可」のままのとき" = "Still seeing “Not allowed” after turning it on?";
+"作業を保存し、⌘Q でWacoを終了して開き直します。更新後も変わらなければ、該当する一覧で古いWacoだけを「−」で外し、「＋」で今のWacoを追加し直してください。" = "Save your work, quit Waco with ⌘Q, then reopen it. If this persists after an update, use − to remove only the old Waco entry from the affected list. Click + to add the current app again.";
+"正式版を自動でインストール" = "Automatically install stable releases";
+"自動確認もオンになります。署名を確認した更新をWacoの終了時（⌘Q）に適用します。ウインドウを閉じるだけでは更新されません。" = "This also turns on automatic checks. Verified updates install when you quit Waco (⌘Q). Closing the window keeps Waco running.";
+"自動更新には、書き込み可能な「アプリケーション」フォルダにWaco.appをインストールしてください。" = "For automatic updates, install Waco.app in an Applications folder you can write to.";
+"終了して更新" = "Quit and Update";
+"自動更新ファイルの署名を確認できませんでした。" = "The automatic update signature could not be verified.";
+"更新の準備ができました。Wacoを終了すると自動で更新し、次回起動時から新しい版を使えます。" = "The update is ready. Quit Waco to install it. The new version will open next time.";
+"自動更新用のファイルをダウンロードして署名を確認しています。" = "Downloading the update and checking its signature.";
+"このバージョンは手動で更新してください。" = "Please install this version manually.";
+"前回の自動更新が完了しませんでした。再確認するか、手動で更新してください。" = "The last automatic update did not finish. Check again or update manually.";
+"自動更新を準備できませんでした。%@ 手動でも更新できます。" = "Could not prepare the automatic update. %@ You can also update manually.";

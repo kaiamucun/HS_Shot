@@ -4,6 +4,8 @@ import SwiftUI
 struct PasteSettings: View {
     @ObservedObject var store: ClipboardStore
     @ObservedObject var shortcuts: PasteShortcuts
+    let privacy: PrivacyAccess
+    let showPrivacyGuide: () -> Void
     @State private var clear = false
     @State private var limit = 100
     @State private var days = 30
@@ -14,6 +16,33 @@ struct PasteSettings: View {
     var body: some View {
         Form {
             LabeledContent(L("表示言語")) { LanguageMenu() }
+            Section {
+                Toggle(L("自動貼り付け"), isOn: $shortcuts.autoPaste)
+                    .toggleStyle(.switch)
+                Text(shortcuts.autoPaste
+                     ? L("履歴などから選んだ内容を、パネルを開く前に使っていたアプリに貼り付けます。")
+                     : L("選んだ内容をコピーします。貼り付け先で ⌘V を押してください。"))
+                    .font(.caption).foregroundStyle(.secondary)
+                if shortcuts.autoPaste || shortcuts.doubleCopy {
+                    if privacy.granted.contains(.accessibility) {
+                        Label(L("「%@」は許可済みです。", PrivacyPane.accessibility.title), systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(ShotTheme.accent)
+                    } else {
+                        HStack {
+                            Label(L("他のアプリの操作には許可が必要です。"),
+                                  systemImage: "exclamationmark.triangle")
+                            Spacer()
+                            Button(L("設定手順を見る"), action: showPrivacyGuide)
+                            Button(L("システム設定を開く")) {
+                                if !privacy.open(.accessibility) { showPrivacyGuide() }
+                            }
+                            Button(L("再確認")) { privacy.refresh() }
+                        }
+                        Text(L("「プライバシーとセキュリティ」→「%@」でWacoをオンにします。許可しない場合はコピー後に ⌘V を押してください。", PrivacyPane.accessibility.title))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
             Section(L("保存とプライバシー")) {
                 Toggle(L("一時履歴を使用"), isOn: Binding(get: { store.temporary }, set: { _ in confirmMode = true }))
                     .alert(store.temporary ? L("一時履歴を終了しますか？") : L("一時履歴に切り替えますか？"),
@@ -70,20 +99,11 @@ struct PasteSettings: View {
                 Toggle(L("⌘を押したまま C を2回押して編集"), isOn: Binding(
                     get: { shortcuts.doubleCopy }, set: shortcuts.setDoubleCopy
                 ))
-                Text(L("自動貼り付けと2回押しにはアクセシビリティの許可が必要です。2回押しをオンにすると、ほかのアプリでのキー操作を検出します。キー入力は保存しません。画像は変更すると原本を含む下書きが撮影ライブラリに残ります。"))
+                Text(L("自動貼り付けと2回押しには「%@」の許可が必要です。2回押しをオンにすると、ほかのアプリでのキー操作を検出します。キー入力は保存しません。画像は変更すると原本を含む下書きが撮影ライブラリに残ります。", PrivacyPane.accessibility.title))
                     .font(.caption).foregroundStyle(.secondary)
-                HStack {
-                    Text(AXIsProcessTrusted() ? L("アクセシビリティ許可済み") : L("手動でコピー・貼り付けが使えます"))
-                    Spacer()
-                    Button(L("システム設定を開く")) {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                            NSWorkspace.shared.open(url)
-                        }
-                    }
-                    Button(L("再確認"), action: shortcuts.retry)
-                }
                 if shortcuts.doubleCopy && !shortcuts.listening {
                     Text(L("2回押しの検出は停止中です。アクセスを許可して再確認してください。")).foregroundStyle(.orange)
+                    Button(L("再確認")) { privacy.refresh(); shortcuts.retry() }
                 }
             }
         }.formStyle(.grouped)
